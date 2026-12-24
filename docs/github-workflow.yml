@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: php server/tests/run.php
+
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update -q && apt-get install -y -q libsqlite3-dev php-cli php-sqlite3 php-mbstring php-curl
+      - run: swift test
+        working-directory: app/Core
+
+  app:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            arguments: build -destination generic/platform=macOS CODE_SIGNING_ALLOWED=NO
+          - name: iOS
+            arguments: test -destination platform=iOS\ Simulator,name=$SIMULATOR CODE_SIGN_IDENTITY=-
+    name: app (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: app
+        run: |
+          set +e
+          SIMULATOR=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone [0-9]* Pro\) (.*/\1/p' | tail -1)
+          echo "$(xcodebuild -version | head -1), simulator: $SIMULATOR"
+          eval "arguments=(${{ matrix.arguments }})"
+          xcodebuild -project WhatNext.xcodeproj -scheme WhatNext "${arguments[@]}" > build.log 2>&1
+          status=$?
+          grep -E "error:|Test Case|\*\* " build.log | sort -u
+          # Errors become annotations, so they can be read without opening the log.
+          grep -E "error:" build.log | sort -u | head -10 |
+            perl -pe 's#^\Q$ENV{GITHUB_WORKSPACE}\E/([^:]+):(\d+)(:\d+)?: error: #::error file=$1,line=$2::# or s/^/::error::/'
+          if [ $status -ne 0 ] && ! grep -q "error:" build.log; then echo "::error::$(tail -5 build.log | tr '\n' ' ')"; fi
+          exit $status

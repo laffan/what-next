@@ -1,0 +1,36 @@
+# What Next
+
+A personal to-do app for macOS, iPadOS and iOS, organised the way Things is. The apps work offline and sync through a small server of your own. Agents and other tools can read and add to the same lists.
+
+| Folder | What it is |
+| --- | --- |
+| `app/` | The SwiftUI app and its widgets. `app/Core` holds storage, sync and list logic. |
+| `server/` | PHP and SQLite for Apache: sync, REST API and MCP server. No Composer, Docker or background process. |
+| `shared/fixtures/` | Cases that the Swift and PHP tests both run, so the two sides agree on lists and repeats. |
+| `docs/` | [Install](docs/install.md), [agents](docs/agents.md), [API](docs/api.md), [Kindlebrain](docs/kindlebrain.md) |
+
+## What it does
+
+- **Lists:** Inbox, Today with This Evening, Upcoming, Anytime, Someday, Logbook and Trash.
+- **Groups:** areas contain projects, projects contain headings, and all of them contain to-dos.
+- **To-dos:** notes, checklists, nested tags, start dates, deadlines, reminders and repeats.
+- **Getting around:** Quick Find, drag to reorder, keyboard shortcuts, undo, and Quick Entry from any Mac app with ⌃Space.
+- **Calendars:** events from the calendars on the device appear in Today and Upcoming. They are never sent to the server, so agents cannot see them here.
+- **Widgets:** any list, project or area on the Home Screen, desktop or Lock Screen. To-dos can be completed from the widget.
+- **Siri and Shortcuts:** an Add To-Do action.
+
+Two differences from Things:
+
+- A repeating to-do creates its next occurrence when you complete it. Missed occurrences do not pile up.
+- There is no share extension and no import from Things.
+
+## Tests
+
+```sh
+php server/tests/run.php
+cd app/Core && swift test
+```
+
+The app also has a UI test, run from Xcode with ⌘U on an iPhone simulator.
+
+[`docs/github-workflow.yml`](docs/github-workflow.yml) runs all of these on GitHub. Copy it to `.github/workflows/ci.yml` to switch it on.
