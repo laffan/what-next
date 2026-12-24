@@ -319,15 +319,18 @@ private struct RepeatPanel: View {
         Binding(get: { rule[keyPath: path] }, set: { var new = rule; new[keyPath: path] = $0; set(new) })
     }
 
-    private func set(_ rule: RepeatRule?) {
+    private func set(_ new: RepeatRule?) {
         model.update([id], undo: "Repeat") { item in
-            var rule = rule
+            guard var rule = new else {
+                item.rule = nil
+                return
+            }
             let anchor = item.startDate ?? item.deadline ?? model.snapshot.today
-            rule?.day = rule?.unit == .month || rule?.unit == .year ? anchor.components.day : nil
-            if rule?.unit != .week || rule?.mode == .completion { rule?.weekdays = [] }
+            rule.day = rule.unit == .month || rule.unit == .year ? anchor.components.day : nil
+            if rule.unit != .week || rule.mode == .completion { rule.weekdays = [] }
             item.rule = rule
             // Something that repeats needs a date to repeat from.
-            if rule != nil, item.startDate == nil, item.deadline == nil { item.schedule(.on(model.snapshot.today)) }
+            if item.startDate == nil, item.deadline == nil { item.schedule(.on(model.snapshot.today)) }
         }
     }
 }
