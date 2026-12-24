@@ -17,11 +17,19 @@ if [[ ! -f $app/config.php ]]; then
     [[ $domain =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ && -n $timezone ]] || die "Usage: sudo $0 todo.example.com America/Los_Angeles"
 fi
 
-packages=(php-cli php-sqlite3 php-mbstring php-curl)
 # Use mod_php if Apache already has it. Otherwise use PHP-FPM for this site only: adding mod_php would
 # change how Apache runs every other site.
 fpm=
-if ! apache2ctl -M 2>/dev/null | grep -Eq '^ *php[0-9_]*module'; then fpm=1; packages+=(php-fpm); fi
+php=php
+if ! apache2ctl -M 2>/dev/null | grep -Eq '^ *php[0-9_]*module'; then
+    fpm=1
+    # Stay on the PHP that is already here if it is new enough. With a third-party PHP repository the plain
+    # "php-*" packages can mean a newer version, which would be installed next to it and become the default.
+    if command -v php >/dev/null && php -r 'exit(PHP_VERSION_ID >= 80100 ? 0 : 1);'; then
+        php=php$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')
+    fi
+fi
+packages=("$php-cli" "$php-sqlite3" "$php-mbstring" "$php-curl" ${fpm:+"$php-fpm"})
 dpkg -s "${packages[@]}" >/dev/null 2>&1 || { apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${packages[@]}"; }
 php -r 'exit(PHP_VERSION_ID >= 80100 ? 0 : 1);' || die "PHP 8.1 or newer is needed. This is $(php -r 'echo PHP_VERSION;')."
 if [[ ! -f $app/config.php ]]; then
