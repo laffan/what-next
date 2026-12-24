@@ -45,7 +45,7 @@ struct ListChoice: AppEntity {
     var id: String
     var title: String
 
-    var displayRepresentation: DisplayRepresentation { "\(title)" }
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
 
     struct Query: EntityQuery {
         private func all() -> [ListChoice] {
