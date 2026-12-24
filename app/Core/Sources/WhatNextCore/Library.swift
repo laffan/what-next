@@ -54,6 +54,41 @@ public final class Library: @unchecked Sendable {
 
     public func trash() throws -> [Item] { try items("SELECT id, kind, fields FROM items WHERE state = 'trash' ORDER BY rowid DESC") }
 
+    /// Everything that disappears for good when these items are deleted: to-dos of a project in any state,
+    /// its headings, and checklists.
+    public func contents(of items: [Item]) throws -> [Item] {
+        var all = items
+        for project in items where project.kind == .project {
+            all += try self.items("""
+                SELECT id, kind, fields FROM items WHERE state != 'deleted' AND kind IN ('todo', 'heading') AND json_extract(fields, '$.project') = ?
+                """, [.text(project.id)]).filter { found in !items.contains { $0.id == found.id } }
+        }
+        for todo in all where todo.kind == .todo { all += try checklist(of: todo.id) }
+        return all
+    }
+
+    /// Completed to-dos per project, for the progress circles.
+    public func completedCounts() throws -> [String: Int] {
+        try locked {
+            let rows = try db.run("""
+                SELECT json_extract(fields, '$.project') AS project, COUNT(*) FROM items
+                WHERE state = 'done' AND kind = 'todo' AND project IS NOT NULL GROUP BY project
+                """) { ($0.text(0), $0.int(1)) }
+            return Dictionary(uniqueKeysWithValues: rows)
+        }
+    }
+
+    public func searchCompleted(_ query: String, limit: Int = 30) throws -> [Item] {
+        let words = query.split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return [] }
+        let test = words.map { _ in "(json_extract(fields, '$.title') || ' ' || json_extract(fields, '$.notes')) LIKE ? ESCAPE '!'" }
+        let patterns = words.map { word in
+            "%" + word.replacingOccurrences(of: "!", with: "!!").replacingOccurrences(of: "%", with: "!%").replacingOccurrences(of: "_", with: "!_") + "%"
+        }
+        return try items("SELECT id, kind, fields FROM items WHERE state = 'done' AND \(test.joined(separator: " AND ")) ORDER BY completed DESC LIMIT ?",
+                         patterns.map(Database.Value.text) + [.int(limit)])
+    }
+
     /// The checklist stays with a to-do after it is completed, so it can be shown in the Logbook.
     public func checklist(of todo: String) throws -> [Item] {
         try items("SELECT id, kind, fields FROM items WHERE kind = 'checklist' AND state = 'live' AND json_extract(fields, '$.todo') = ?", [.text(todo)])

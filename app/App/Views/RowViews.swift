@@ -1,0 +1,284 @@
+import SwiftUI
+import WhatNextCore
+
+struct RowView: View {
+    var row: Row
+    var destination: Destination
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch row {
+        case .item(let item) where item.kind == .project: ProjectRow(item: item, destination: destination)
+        case .item(let item):
+            if model.expanded == item.id {
+                TodoEditor(item: item)
+            } else {
+                TodoRow(item: item, destination: destination)
+            }
+        case .heading(let heading): HeadingRow(heading: heading)
+        case .group(let place):
+            Button { model.show(place.kind == .area ? .area(place.id) : .project(place.id)) } label: {
+                HStack(spacing: 8) {
+                    if place.kind == .area { Image(systemName: "cube").foregroundStyle(.secondary) } else { ProgressCircle(project: place) }
+                    Text(place.displayTitle).fontWeight(.semibold)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+            .buttonStyle(.plain).modifier(SectionHeader())
+        case .evening:
+            Label("This Evening", systemImage: "moon.fill").fontWeight(.semibold)
+                .foregroundStyle(.indigo).modifier(SectionHeader())
+        case .day(let day):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(day.components.day)").font(.title3.bold())
+                    Text(day - model.snapshot.today == 1 ? "Tomorrow" : day.date().formatted(.dateTime.weekday(.wide)))
+                        .foregroundStyle(.secondary).fontWeight(.semibold)
+                }
+                EventList(day: day)
+            }
+            .modifier(SectionHeader())
+        case .month(let day):
+            Text(day.date().formatted(day.components.year == model.snapshot.today.components.year ? .dateTime.month(.wide) : .dateTime.month(.wide).year()))
+                .font(.title3.bold()).modifier(SectionHeader())
+        case .logged(let day):
+            Text(day >= model.snapshot.today + -1 ? day.label(today: model.snapshot.today) : day.date().formatted(.dateTime.month(.wide).year()))
+                .fontWeight(.semibold).modifier(SectionHeader())
+        }
+    }
+}
+
+private struct SectionHeader: ViewModifier {
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            content
+            Divider()
+        }
+        .padding(.top, 20).padding(.bottom, 4)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct HeadingRow: View {
+    var heading: Item
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack {
+            TextField("New Heading", text: Binding(get: { heading.title }, set: { new in
+                model.update([heading.id], undo: "Typing", key: "\(heading.id)-title") { $0.title = new }
+            }))
+            .textFieldStyle(.plain).fontWeight(.semibold).foregroundStyle(Color.accentColor).focused($focused)
+            .onSubmit { focused = false }
+            Menu {
+                Button("Delete Heading", systemImage: "trash", role: .destructive) { model.trash([heading.id]) }
+            } label: {
+                Image(systemName: "ellipsis").foregroundStyle(.secondary).padding(4)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Heading options")
+        }
+        .modifier(SectionHeader())
+        .onAppear {
+            guard model.renaming == heading.id else { return }
+            model.renaming = nil
+            focused = true
+        }
+    }
+}
+
+private struct ProjectRow: View {
+    var item: Item
+    var destination: Destination
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressCircle(project: item)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    WhenBadge(item: item, destination: destination)
+                    Text(item.displayTitle).fontWeight(.medium).foregroundStyle(item.isOpen ? .primary : .secondary)
+                }
+                if let area = model.snapshot[item.area], destination != .area(area.id) {
+                    Text(area.displayTitle).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            DeadlineLabel(item: item)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .tapToOpen { if item.isOpen, !item.trashed { model.show(.project(item.id)) } }
+        .rowActions(item)
+    }
+}
+
+private struct TodoRow: View {
+    var item: Item
+    var destination: Destination
+    @Environment(AppModel.self) private var model
+
+    private var place: String? {
+        switch destination {
+        case .project: return nil
+        case .list(.anytime), .list(.someday), .area, .tag, .list(.inbox): return nil
+        default: return (model.snapshot[item.project] ?? model.snapshot[item.area])?.displayTitle
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Checkbox(item: item) { withAnimation { model.toggle(item) } }
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    WhenBadge(item: item, destination: destination)
+                    Text(item.displayTitle).lineLimit(2)
+                        .foregroundStyle(item.title.isEmpty || !item.isOpen ? .secondary : .primary)
+                    Group {
+                        if item.rule != nil { Image(systemName: "repeat").accessibilityLabel("Repeats") }
+                        if !item.notes.isEmpty { Image(systemName: "doc.text").accessibilityLabel("Has notes") }
+                        if !model.snapshot.checklist(of: item.id).isEmpty { Image(systemName: "checklist").accessibilityLabel("Has a checklist") }
+                    }
+                    .font(.caption2).foregroundStyle(.tertiary)
+                    ForEach(item.tags.compactMap { model.snapshot[$0] }) { TagLabel(title: $0.displayTitle) }
+                }
+                if let place { Text(place).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 8)
+            if let reminder = item.reminder, item.startDate == model.snapshot.today {
+                Label(timeLabel(reminder), systemImage: "bell").font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+            }
+            DeadlineLabel(item: item)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .tapToOpen { withAnimation { model.expand(item.id) } }
+        .rowActions(item)
+        .accessibilityIdentifier("todo-row")
+    }
+}
+
+/// When the item is planned, where the list itself does not already say so.
+private struct WhenBadge: View {
+    var item: Item
+    var destination: Destination
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let today = model.snapshot.today
+        if let completed = item.completed, !item.isOpen {
+            Text(Day(Date(timeIntervalSince1970: Double(completed) / 1000)).label(today: today)).font(.caption).foregroundStyle(Color.accentColor)
+        } else if let start = item.startDate {
+            if start > today {
+                if showsFutureDate(start) {
+                    Text(start.label(today: today)).font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1).background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                }
+            } else if destination != .list(.today) {
+                Image(systemName: model.snapshot.isEvening(item) ? "moon.fill" : "star.fill").font(.caption)
+                    .foregroundStyle(model.snapshot.isEvening(item) ? .indigo : .yellow).accessibilityLabel("Today")
+            }
+        }
+    }
+
+    private func showsFutureDate(_ start: Day) -> Bool { destination != .list(.upcoming) || start > model.snapshot.today + 7 }
+}
+
+struct DeadlineLabel: View {
+    var item: Item
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let deadline = item.deadline, item.isOpen {
+            Label(deadline.countdown(today: model.snapshot.today), systemImage: "flag.fill")
+                .font(.caption).foregroundStyle(deadline <= model.snapshot.today ? .red : .secondary).labelStyle(.titleAndIcon)
+        }
+    }
+}
+
+extension View {
+    /// A tap opens rows on iOS. On the Mac a click selects and a double-click opens, which the list handles.
+    @ViewBuilder
+    func tapToOpen(_ action: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        modifier(TapToOpen(action: action))
+        #else
+        self
+        #endif
+    }
+
+    func rowActions(_ item: Item) -> some View { modifier(RowActions(item: item)) }
+}
+
+#if os(iOS)
+private struct TapToOpen: ViewModifier {
+    var action: () -> Void
+    @Environment(\.editMode) private var editMode
+
+    func body(content: Content) -> some View {
+        // While selecting, taps belong to the list.
+        if editMode?.wrappedValue.isEditing == true { content } else { content.onTapGesture(perform: action) }
+    }
+}
+#endif
+
+private struct RowActions: ViewModifier {
+    var item: Item
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            // Unlike draggable(), this leaves dragging within the list to onMove.
+            .itemProvider { NSItemProvider(object: DraggedItems.encode([item.id]) as NSString) }
+            .swipeActions(edge: .leading) {
+                if !item.trashed { Button("When", systemImage: "calendar") { model.panel = .when([item.id]) }.tint(.yellow) }
+            }
+            .swipeActions(edge: .trailing) {
+                if item.trashed {
+                    Button("Put Back", systemImage: "arrow.uturn.backward") { model.putBack([item.id]) }.tint(.blue)
+                } else {
+                    Button("Trash", systemImage: "trash", role: .destructive) { model.trash([item.id]) }
+                    Button("Move", systemImage: "arrow.right") { model.panel = .move([item.id]) }.tint(.blue)
+                }
+            }
+    }
+}
+
+/// The context menu for one or more to-dos and projects.
+struct TodoMenu: View {
+    var ids: [String]
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let items = ids.compactMap(model.item).filter(\.isTask)
+        if items.isEmpty {
+            Button("New To-Do", systemImage: "plus") { model.newTodo() }
+        } else if items.allSatisfy(\.trashed) {
+            Button("Put Back", systemImage: "arrow.uturn.backward") { model.putBack(ids) }
+        } else {
+            if items.contains(where: \.isOpen) {
+                Button("Complete", systemImage: "checkmark") { model.setStatus(.completed, of: ids) }
+                Button("Cancel", systemImage: "xmark") { model.setStatus(.canceled, of: ids) }
+            } else {
+                Button("Reopen", systemImage: "arrow.uturn.backward") { model.setStatus(.open, of: ids) }
+            }
+            Divider()
+            Button("Today", systemImage: "star") { model.schedule(ids, .on(model.snapshot.today)) }
+            Button("This Evening", systemImage: "moon") { model.schedule(ids, .evening(model.snapshot.today)) }
+            Button("When…", systemImage: "calendar") { model.panel = .when(ids) }
+            Button("Deadline…", systemImage: "flag") { model.panel = .deadline(ids) }
+            Button("Tags…", systemImage: "tag") { model.panel = .tags(ids) }
+            Button("Move…", systemImage: "arrow.right") { model.panel = .move(ids) }
+            if items.count == 1, items[0].kind == .todo {
+                Button("Repeat…", systemImage: "repeat") { model.panel = .repeating(ids[0]) }
+            }
+            Divider()
+            if items.allSatisfy({ $0.kind == .todo }) {
+                Button("Duplicate", systemImage: "plus.square.on.square") { model.duplicate(ids) }
+            }
+            Button("Move to Trash", systemImage: "trash", role: .destructive) { model.trash(ids) }
+        }
+    }
+}

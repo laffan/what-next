@@ -163,6 +163,21 @@ final class CoreTests: XCTestCase {
         for (text, expected) in cases { XCTAssertEqual(DateParser.parse(text, today: friday)?.description, expected, text) }
     }
 
+    func testContentsForEmptyingTheTrash() throws {
+        let library = try Library(url: FileManager.default.temporaryDirectory.appendingPathComponent("whatnext-\(UUID().uuidString)/library.sqlite"))
+        var project = Item(.project, title: "P"), heading = Item(.heading, title: "H"), done = Item(.todo, title: "Done"), line = Item(.checklist, title: "Line")
+        project.trashed = true
+        heading.project = project.id
+        done.project = project.id
+        done.status = .completed
+        line.todo = done.id
+        let other = Item(.todo, title: "Elsewhere")
+        _ = try library.save([project, heading, done, line, other])
+        let contents = try library.contents(of: library.trash()).map(\.id)
+        XCTAssertEqual(contents.count, 4)
+        XCTAssertEqual(Set(contents), [project.id, heading.id, done.id, line.id])
+    }
+
     func testAddresses() {
         XCTAssertEqual(Connection.normalize(" todo.example.com/ ")?.absoluteString, "https://todo.example.com")
         XCTAssertNil(Connection.normalize("http://todo.example.com"))

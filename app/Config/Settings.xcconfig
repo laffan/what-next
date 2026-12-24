@@ -1,0 +1,11 @@
+// Your own values go in Local.xcconfig beside this file, which Git ignores:
+//
+//   BUNDLE_ID = com.yourname.whatnext
+//   DEVELOPMENT_TEAM = ABCDE12345
+
+BUNDLE_ID = com.example.whatnext
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
+
+APP_GROUP = group.$(BUNDLE_ID)

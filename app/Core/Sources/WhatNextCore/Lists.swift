@@ -18,10 +18,16 @@ public struct Snapshot: Sendable {
     public subscript(id: String?) -> Item? { id.flatMap { items[$0] } }
 
     /// Keep the snapshot to open, untrashed items, as the database's live set does.
-    public mutating func apply(_ changed: [Item]) {
+    /// - Parameter lingering: completed items to keep on screen for now
+    public mutating func apply(_ changed: [Item], lingering: Set<String> = []) {
         for item in changed {
-            items[item.id] = item.deleted || item.trashed || !item.isOpen ? nil : item
+            let gone = item.deleted || item.trashed || (!item.isOpen && !lingering.contains(item.id))
+            items[item.id] = gone ? nil : item
         }
+    }
+
+    public mutating func remove(_ ids: some Sequence<String>) {
+        for id in ids { items[id] = nil }
     }
 
     // MARK: Lists
