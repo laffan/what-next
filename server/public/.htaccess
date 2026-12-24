@@ -1,0 +1,7 @@
+Options -Indexes -MultiViews
+# PHP-FPM and CGI do not receive the Authorization header unless it is passed on.
+SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+RewriteEngine On
+# Leave certbot's challenges alone; everything else goes to the app.
+RewriteRule ^\.well-known/acme-challenge/ - [L]
+RewriteRule ^ index.php [L]

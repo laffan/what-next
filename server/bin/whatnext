@@ -1,0 +1,102 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/src/bootstrap.php';
+
+const USAGE = <<<'TEXT'
+    whatnext password                      Set the owner password (asks for it; also reads standard input)
+    whatnext token NAME [read,add,edit]    Create a token for a tool. Default: read,add
+    whatnext connections                   List devices, tools and connected agents
+    whatnext revoke ID                     Disconnect one of them
+    whatnext backup FILE                   Write a consistent copy of the database
+    whatnext restore FILE                  Replace the database with a copy; apps then send back anything newer
+
+    TEXT;
+
+function fail(string $message): never
+{
+    fwrite(STDERR, "$message\n");
+    exit(1);
+}
+
+try {
+    $config = wn_config();
+    // Run as whoever owns the data, so root never leaves files behind that the web server cannot write.
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0 && is_dir($config['data_dir'])) {
+        $uid = fileowner($config['data_dir']);
+        $gid = filegroup($config['data_dir']);
+        if ($uid !== 0 && (!posix_setgid($gid) || !posix_setuid($uid))) {
+            fail('Could not switch to the owner of the data directory.');
+        }
+    }
+    $db = new Db($config['data_dir']);
+    $auth = new Auth($db);
+    [$command, $first, $second] = array_slice($argv, 1) + [null, null, null];
+
+    switch ($command) {
+        case 'password':
+            $interactive = stream_isatty(STDIN);
+            if ($interactive) {
+                fwrite(STDOUT, 'New password (12 characters or more): ');
+                shell_exec('stty -echo');
+            }
+            $password = rtrim((string) fgets(STDIN), "\r\n");
+            if ($interactive) {
+                shell_exec('stty echo');
+                fwrite(STDOUT, "\n");
+            }
+            $auth->setPassword($password);
+            echo "Password saved.\n";
+            break;
+        case 'token':
+            if (!$first) {
+                fail('Give the token a name, such as: whatnext token Kindlebrain read,add');
+            }
+            $scopes = array_map(fn ($s) => 'tasks.' . trim($s), explode(',', $second ?? 'read,add'));
+            if (array_diff($scopes, array_keys(Auth::SCOPES))) {
+                fail('Permissions are read, add and edit, separated by commas.');
+            }
+            echo $auth->issue('personal', $first, $scopes), "\n";
+            fwrite(STDERR, "This is shown once. Items it adds are marked \"$first\".\n");
+            break;
+        case 'connections':
+            foreach ($auth->connections() as $c) {
+                printf("%-5d %-9s %-24s %-34s last used %s\n", $c['id'], $c['type'], $c['name'], $c['scopes'], $c['last_used'] ? date('Y-m-d H:i', (int) $c['last_used']) : 'never');
+            }
+            break;
+        case 'revoke':
+            $auth->revokeConnection((int) $first) ? print("Disconnected.\n") : fail('No connection has that id. Run: whatnext connections');
+            break;
+        case 'backup':
+            if (!$first || file_exists($first)) {
+                fail('Give the name of a file that does not exist yet.');
+            }
+            umask(0077);
+            $db->run('VACUUM INTO ?', [$first]);
+            echo "Saved $first\n";
+            break;
+        case 'restore':
+            if (!$first || !is_readable($first)) {
+                fail('Cannot read that file.');
+            }
+            $copy = new SQLite3($first, SQLITE3_OPEN_READONLY);
+            if ($copy->querySingle('PRAGMA integrity_check') !== 'ok' || (int) $copy->querySingle('PRAGMA user_version') < 1) {
+                fail('That is not a What Next backup.');
+            }
+            $live = new SQLite3($config['data_dir'] . '/whatnext.sqlite');
+            $live->busyTimeout(10000);
+            if (!$copy->backup($live)) {
+                fail('Could not write the database. Try again in a moment.');
+            }
+            // A new epoch tells every device to compare everything again instead of trusting its old position.
+            $live->exec("UPDATE meta SET value = '" . bin2hex(random_bytes(8)) . "' WHERE key = 'epoch'");
+            echo "Restored. Sign-ins and tokens are those of the backup.\n";
+            break;
+        default:
+            fwrite($command === null || $command === 'help' ? STDOUT : STDERR, USAGE);
+            exit($command === null || $command === 'help' ? 0 : 1);
+    }
+} catch (Throwable $e) {
+    fail($e->getMessage());
+}

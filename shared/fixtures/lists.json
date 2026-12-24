@@ -1,0 +1,302 @@
+{
+ "today": "2027-01-15",
+ "items": [
+  {
+   "id": "area-work",
+   "kind": "area",
+   "fields": {
+    "title": "work",
+    "position": 1
+   }
+  },
+  {
+   "id": "proj-active",
+   "kind": "project",
+   "fields": {
+    "title": "active",
+    "start": "anytime",
+    "area": "area-work",
+    "position": 1
+   }
+  },
+  {
+   "id": "proj-someday",
+   "kind": "project",
+   "fields": {
+    "title": "someday",
+    "start": "someday",
+    "position": 2
+   }
+  },
+  {
+   "id": "proj-future",
+   "kind": "project",
+   "fields": {
+    "title": "future",
+    "start": "anytime",
+    "startDate": "2027-02-01",
+    "position": 3
+   }
+  },
+  {
+   "id": "proj-trashed",
+   "kind": "project",
+   "fields": {
+    "title": "trashed",
+    "start": "anytime",
+    "trashed": true
+   }
+  },
+  {
+   "id": "proj-due",
+   "kind": "project",
+   "fields": {
+    "title": "due",
+    "start": "anytime",
+    "deadline": "2027-01-15",
+    "position": 4
+   }
+  },
+  {
+   "id": "todo-inbox",
+   "kind": "todo",
+   "fields": {
+    "title": "inbox",
+    "position": 2
+   }
+  },
+  {
+   "id": "todo-inbox-first",
+   "kind": "todo",
+   "fields": {
+    "title": "inbox-first",
+    "position": 1
+   }
+  },
+  {
+   "id": "todo-inbox-due",
+   "kind": "todo",
+   "fields": {
+    "title": "inbox-due",
+    "deadline": "2027-01-14",
+    "position": 3,
+    "todayPosition": 9
+   }
+  },
+  {
+   "id": "todo-today",
+   "kind": "todo",
+   "fields": {
+    "title": "today",
+    "start": "anytime",
+    "startDate": "2027-01-15",
+    "todayPosition": 2,
+    "position": 10
+   }
+  },
+  {
+   "id": "todo-overdue-start",
+   "kind": "todo",
+   "fields": {
+    "title": "overdue-start",
+    "start": "anytime",
+    "startDate": "2027-01-01",
+    "todayPosition": 1,
+    "position": 11
+   }
+  },
+  {
+   "id": "todo-evening",
+   "kind": "todo",
+   "fields": {
+    "title": "evening",
+    "start": "anytime",
+    "startDate": "2027-01-15",
+    "evening": true,
+    "todayPosition": 0,
+    "position": 12
+   }
+  },
+  {
+   "id": "todo-yesterday-evening",
+   "kind": "todo",
+   "fields": {
+    "title": "yesterday-evening",
+    "start": "anytime",
+    "startDate": "2027-01-14",
+    "evening": true,
+    "todayPosition": 3,
+    "position": 13
+   }
+  },
+  {
+   "id": "todo-tomorrow",
+   "kind": "todo",
+   "fields": {
+    "title": "tomorrow",
+    "start": "anytime",
+    "startDate": "2027-01-16",
+    "position": 14
+   }
+  },
+  {
+   "id": "todo-deadline-later",
+   "kind": "todo",
+   "fields": {
+    "title": "deadline-later",
+    "start": "anytime",
+    "deadline": "2027-01-20",
+    "position": 15
+   }
+  },
+  {
+   "id": "todo-started-due-later",
+   "kind": "todo",
+   "fields": {
+    "title": "started-due-later",
+    "start": "anytime",
+    "startDate": "2027-01-15",
+    "deadline": "2027-01-30",
+    "todayPosition": 4,
+    "position": 16
+   }
+  },
+  {
+   "id": "todo-someday",
+   "kind": "todo",
+   "fields": {
+    "title": "someday",
+    "start": "someday",
+    "position": 17
+   }
+  },
+  {
+   "id": "todo-in-area",
+   "kind": "todo",
+   "fields": {
+    "title": "in-area",
+    "start": "anytime",
+    "area": "area-work",
+    "position": 18
+   }
+  },
+  {
+   "id": "todo-in-project",
+   "kind": "todo",
+   "fields": {
+    "title": "in-project",
+    "start": "anytime",
+    "project": "proj-active",
+    "position": 19
+   }
+  },
+  {
+   "id": "todo-in-someday-project",
+   "kind": "todo",
+   "fields": {
+    "title": "in-someday-project",
+    "start": "anytime",
+    "project": "proj-someday",
+    "startDate": "2027-01-15",
+    "position": 20
+   }
+  },
+  {
+   "id": "todo-in-future-project",
+   "kind": "todo",
+   "fields": {
+    "title": "in-future-project",
+    "start": "anytime",
+    "project": "proj-future",
+    "position": 21
+   }
+  },
+  {
+   "id": "todo-in-trashed-project",
+   "kind": "todo",
+   "fields": {
+    "title": "in-trashed-project",
+    "start": "anytime",
+    "project": "proj-trashed",
+    "startDate": "2027-03-01",
+    "position": 22
+   }
+  },
+  {
+   "id": "todo-done",
+   "kind": "todo",
+   "fields": {
+    "title": "done",
+    "start": "anytime",
+    "status": "completed",
+    "completed": 5
+   }
+  },
+  {
+   "id": "todo-canceled",
+   "kind": "todo",
+   "fields": {
+    "title": "canceled",
+    "start": "inbox",
+    "status": "canceled",
+    "completed": 6
+   }
+  },
+  {
+   "id": "todo-trashed",
+   "kind": "todo",
+   "fields": {
+    "title": "trashed",
+    "trashed": true
+   }
+  },
+  {
+   "id": "todo-deleted",
+   "kind": "todo",
+   "fields": {
+    "deleted": true
+   }
+  }
+ ],
+ "expected": {
+  "inbox": [
+   "todo-inbox-first",
+   "todo-inbox",
+   "todo-inbox-due"
+  ],
+  "today": [
+   "proj-due",
+   "todo-overdue-start",
+   "todo-today",
+   "todo-yesterday-evening",
+   "todo-started-due-later",
+   "todo-inbox-due",
+   "todo-evening"
+  ],
+  "upcoming": [
+   "todo-tomorrow",
+   "todo-deadline-later",
+   "proj-future"
+  ],
+  "anytime": [
+   "proj-active",
+   "proj-due",
+   "todo-today",
+   "todo-overdue-start",
+   "todo-evening",
+   "todo-yesterday-evening",
+   "todo-deadline-later",
+   "todo-started-due-later",
+   "todo-in-area",
+   "todo-in-project"
+  ],
+  "someday": [
+   "proj-someday",
+   "todo-someday"
+  ],
+  "logbook": [
+   "todo-canceled",
+   "todo-done"
+  ]
+ }
+}
