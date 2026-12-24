@@ -59,7 +59,7 @@ You need Xcode 16 or newer. The apps run on macOS 14, iOS 17 and iPadOS 17 or ne
 
    The team ID is under Membership details at <https://developer.apple.com/account>.
 
-   The bundle ID is `io.natelaffan.whatsnext`, set in `app/Config/Settings.xcconfig`. To sign with an account that does not own it, add your own `BUNDLE_ID` to `Local.xcconfig`.
+   The bundle ID is `io.natelaffan.whatnext`, set in `app/Config/Settings.xcconfig`. To sign with an account that does not own it, add your own `BUNDLE_ID` to `Local.xcconfig`.
 
 2. Open `app/WhatNext.xcodeproj`, choose the WhatNext scheme and your device, and run. Xcode registers the bundle IDs and the App Group on the first run.
 3. In the app, open Settings and sign in with your server's address and password. Without a server the app works on that device alone.

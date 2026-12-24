@@ -1,4 +1,4 @@
-BUNDLE_ID = io.natelaffan.whatsnext
+BUNDLE_ID = io.natelaffan.whatnext
 
 // Your signing team goes in Local.xcconfig beside this file, which Git ignores:
 //
