@@ -64,6 +64,14 @@ You need Xcode 16 or newer. The apps run on macOS 14, iOS 17 and iPadOS 17 or ne
 2. Open `app/WhatNext.xcodeproj`, choose the WhatNext scheme and your device, and run. Xcode registers the bundle IDs and the App Group on the first run.
 3. In the app, open Settings and sign in with your server's address and password. Without a server the app works on that device alone.
 
+To keep the Mac app in your Applications folder, so that it opens without Xcode, run this once Xcode can build it. Run it again after a change to the code:
+
+```sh
+app/install-mac.sh
+```
+
+It keeps your to-dos and sign-in. The copy that Xcode runs uses the same library, so close one before you open the other.
+
 An app signed with a free Apple account stops opening after seven days and has to be installed again from Xcode. A paid developer account avoids that.
 
 If ⌃Space already switches keyboard languages on your Mac, turn that shortcut off in System Settings, or turn Quick Entry off in the app's settings.
