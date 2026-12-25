@@ -87,16 +87,23 @@ final class AppModel {
         sync()
     }
 
-    private func attempt(_ work: () throws -> Void) {
-        do { try work() } catch { message = error.localizedDescription }
+    @discardableResult
+    private func attempt(_ work: () throws -> Void) -> Bool {
+        do { try work() } catch {
+            message = error.localizedDescription
+            return false
+        }
+        return true
     }
 
     // MARK: Saving
 
     /// - Parameter key: edits with the same key in a row, such as typing in one field, are undone together
-    func save(_ changed: [Item], undo name: String, key: String? = nil, lingering: Set<String> = []) {
-        guard !changed.isEmpty else { return }
-        attempt {
+    /// - Returns: false when the library could not be written, which `message` then explains
+    @discardableResult
+    func save(_ changed: [Item], undo name: String, key: String? = nil, lingering: Set<String> = []) -> Bool {
+        guard !changed.isEmpty else { return true }
+        return attempt {
             let before = try library.save(changed)
             snapshot.apply(changed, lingering: lingering)
             if key == nil || key != lastUndoKey { registerUndo(before: before, after: changed, name: name) }

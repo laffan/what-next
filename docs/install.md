@@ -67,3 +67,23 @@ You need Xcode 16 or newer. The apps run on macOS 14, iOS 17 and iPadOS 17 or ne
 An app signed with a free Apple account stops opening after seven days and has to be installed again from Xcode. A paid developer account avoids that.
 
 If ⌃Space already switches keyboard languages on your Mac, turn that shortcut off in System Settings, or turn Quick Entry off in the app's settings.
+
+## Import from Things
+
+Works with the database of a current Things 3. It is easiest on the Mac that has Things; sync brings the result to your other devices.
+
+1. Quit Things.
+2. In What Next, open Settings and choose Import from Things.
+3. The window opens where Things keeps its data. Choose that folder, or the `ThingsData` folder inside it.
+4. Check the numbers, then choose Import.
+
+What Next reads a copy, so Things and its database stay as they are. Importing again adds only what is new and does not change what you already have.
+
+Some things differ afterwards:
+
+- The Trash is left out, including everything in a trashed project.
+- Tags with the same name as one you already have are joined with it.
+- A repeating to-do continues from its open copy. Projects, rules such as "the second Tuesday" and rules with an end cannot repeat the same way. The app lists these after the import.
+- Paused repeating to-dos go to Someday.
+
+On an iPhone or iPad, choose a copy of the `Things Database.thingsdatabase` folder from the Files app.

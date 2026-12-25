@@ -18,11 +18,12 @@ A personal to-do app for macOS, iPadOS and iOS, organised the way Things is. The
 - **Calendars:** events from the calendars on the device appear in Today and Upcoming. They are never sent to the server, so agents cannot see them here.
 - **Widgets:** any list, project or area on the Home Screen, desktop or Lock Screen. To-dos can be completed from the widget.
 - **Siri and Shortcuts:** an Add To-Do action.
+- **Import:** areas, projects, to-dos and the Logbook from Things 3. See [Install](docs/install.md#import-from-things).
 
 Two differences from Things:
 
 - A repeating to-do creates its next occurrence when you complete it. Missed occurrences do not pile up.
-- There is no share extension and no import from Things.
+- There is no share extension.
 
 ## Tests
 

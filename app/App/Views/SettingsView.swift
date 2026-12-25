@@ -44,6 +44,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Events appear in Today and Upcoming. They are read on this device and never sent to your server.")
             }
+            ImportSection()
             #if os(macOS)
             Section("Quick Entry") {
                 Toggle("Open from any app with ⌃Space", isOn: $quickEntry).onChange(of: quickEntry) { QuickEntry.shared.updateHotKey() }

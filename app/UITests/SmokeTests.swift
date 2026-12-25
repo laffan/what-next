@@ -55,4 +55,18 @@ final class SmokeTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Paint kitchen"].waitForExistence(timeout: 5), "Project is not in the sidebar")
     }
+
+    func testSettingsOffersImport() {
+        app.buttons["Settings"].firstMatch.tap()
+        let button = app.buttons["Import from Things…"].firstMatch
+        for _ in 0..<4 where !(button.exists && button.isHittable) { app.swipeUp() }
+        XCTAssertTrue(button.exists, "Settings has no import")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "settings-import"
+        shot.lifetime = .keepAlways
+        add(shot)
+        button.tap()
+        XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForExistence(timeout: 10)
+            || app.buttons["Cancel"].waitForExistence(timeout: 5), "The file browser did not open")
+    }
 }

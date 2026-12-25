@@ -84,5 +84,10 @@ final class Database {
         let statement: OpaquePointer
         func text(_ column: Int32) -> String { sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "" }
         func int(_ column: Int32) -> Int { Int(sqlite3_column_int64(statement, column)) }
+        func double(_ column: Int32) -> Double { sqlite3_column_double(statement, column) }
+        /// Nil when the column is NULL or empty
+        func data(_ column: Int32) -> Data? {
+            sqlite3_column_blob(statement, column).map { Data(bytes: $0, count: Int(sqlite3_column_bytes(statement, column))) }
+        }
     }
 }
