@@ -10,3 +10,5 @@ DEVELOPMENT_TEAM =
 #include? "Local.xcconfig"
 
 APP_GROUP = group.$(BUNDLE_ID)
+// macOS opens a "group." folder only if the provisioning profile lists it. One that starts with the team ID needs no profile.
+APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).$(BUNDLE_ID)
