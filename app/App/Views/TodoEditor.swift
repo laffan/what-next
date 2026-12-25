@@ -43,7 +43,8 @@ struct TodoEditor: View {
     }
 
     private func text(_ path: WritableKeyPath<Item, String>, _ name: String) -> Binding<String> {
-        Binding(get: { item[keyPath: path] }, set: { new in
+        // The current text, not the one last drawn: Return right after a letter would put that one back.
+        Binding(get: { (model.item(item.id) ?? item)[keyPath: path] }, set: { new in
             model.update([item.id], undo: "Typing", key: "\(item.id)-\(name)") { $0[keyPath: path] = new }
         })
     }
@@ -56,7 +57,7 @@ struct TodoEditor: View {
                         Image(systemName: line.done ? "checkmark" : "circle").font(.caption).foregroundStyle(.secondary).frame(width: 18, height: 26)
                     }
                     .buttonStyle(.plain).accessibilityLabel(line.done ? "Uncheck \(line.title)" : "Check \(line.title)")
-                    TextField("", text: Binding(get: { line.title }, set: { new in
+                    TextField("", text: Binding(get: { (model.item(line.id) ?? line).title }, set: { new in
                         model.update([line.id], undo: "Typing", key: "\(line.id)-title") { $0.title = new }
                     }))
                     .textFieldStyle(.plain).focused($focus, equals: .line(line.id))

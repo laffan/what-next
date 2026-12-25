@@ -62,7 +62,7 @@ private struct HeadingRow: View {
 
     var body: some View {
         HStack {
-            TextField("New Heading", text: Binding(get: { heading.title }, set: { new in
+            TextField("New Heading", text: Binding(get: { (model.item(heading.id) ?? heading).title }, set: { new in
                 model.update([heading.id], undo: "Typing", key: "\(heading.id)-title") { $0.title = new }
             }))
             .textFieldStyle(.plain).fontWeight(.semibold).focused($focused)

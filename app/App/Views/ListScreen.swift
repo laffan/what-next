@@ -255,7 +255,8 @@ private struct ScreenHeader: View {
     }
 
     private func text(_ item: Item, _ path: WritableKeyPath<Item, String>) -> Binding<String> {
-        Binding(get: { item[keyPath: path] }, set: { new in
+        // The current text, not the one last drawn: Return right after a letter would put that one back.
+        Binding(get: { (model.item(item.id) ?? item)[keyPath: path] }, set: { new in
             model.update([item.id], undo: "Typing", key: "\(item.id)-\(path == \.title ? "title" : "notes")") { $0[keyPath: path] = new }
         })
     }
