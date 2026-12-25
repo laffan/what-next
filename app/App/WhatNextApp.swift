@@ -137,6 +137,8 @@ struct AppCommands: Commands {
             ForEach(Array(ListKind.allCases.enumerated()), id: \.element) { index, list in
                 Button(list.title) { model.show(.list(list)) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }
+            Divider()
+            Button("Post-it") { model.panel = .postIt }.keyboardShortcut("8")
         }
     }
 }

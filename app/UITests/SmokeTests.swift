@@ -56,6 +56,83 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Paint kitchen"].waitForExistence(timeout: 5), "Project is not in the sidebar")
     }
 
+    private func keepScreenshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func openPostIt() -> XCUIElement {
+        let tile = app.buttons["post-it"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "No post-it in the sidebar")
+        tile.tap()
+        let paper = app.descendants(matching: .any)["post-it-paper"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout: 5), "The post-it did not open")
+        return paper
+    }
+
+    func testPostItText() {
+        let paper = openPostIt()
+        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.2)).doubleTap()
+        let field = app.descendants(matching: .any)["post-it-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Double-tapping did not start a text")
+        field.typeText("Call Sam")
+        // Leaving one text for another
+        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).doubleTap()
+        XCTAssertTrue(paper.buttons["Call Sam"].waitForExistence(timeout: 5))
+        field.typeText("🍋")
+        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
+        keepScreenshot("post-it-text")
+
+        paper.buttons["Call Sam"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Tapping a text did not edit it")
+        field.typeText(" today")
+        app.buttons["Done"].firstMatch.tap()
+        let tile = app.buttons["post-it"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertTrue((tile.value as? String ?? "").contains("today"), "The sidebar shows \(tile.value ?? "nothing")")
+        keepScreenshot("post-it-sidebar")
+
+        _ = openPostIt()
+        app.buttons["Clear Post-it"].firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == 'Clear Post-it'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["post-it-paper"].buttons["🍋"].waitForNonExistence(timeout: 5), "Not cleared")
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["post-it-paper"].buttons["🍋"].waitForExistence(timeout: 5), "Clearing was not undone")
+    }
+
+    func testPostItDrawing() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Only the iPad has a pencil")
+        app.terminate()
+        app.launchArguments.append("-uitest-finger-draws")
+        app.launch()
+        let paper = openPostIt()
+        func drag(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) {
+            paper.coordinate(withNormalizedOffset: CGVector(dx: x1, dy: y1))
+                .press(forDuration: 0, thenDragTo: paper.coordinate(withNormalizedOffset: CGVector(dx: x2, dy: y2)))
+        }
+        let hint = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Draw with Apple Pencil'")).firstMatch
+        XCTAssertTrue(hint.exists)
+        drag(0.2, 0.2, 0.8, 0.3)
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 5), "Nothing was drawn")
+        drag(0.2, 0.7, 0.8, 0.6)
+        keepScreenshot("post-it-drawn")
+        app.buttons["Eraser"].firstMatch.tap()
+        drag(0.5, 0.1, 0.5, 0.45)
+        keepScreenshot("post-it-one-erased")
+        XCTAssertFalse(hint.exists, "Both strokes are gone")
+        drag(0.5, 0.45, 0.5, 0.9)
+        XCTAssertTrue(hint.waitForExistence(timeout: 5), "The second stroke is still there")
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 5), "Erasing was not undone")
+    }
+
+    func testPostItLink() {
+        app.open(URL(string: "whatnext://post-it")!)
+        XCTAssertTrue(app.descendants(matching: .any)["post-it-paper"].firstMatch.waitForExistence(timeout: 10), "The widget's link did not open the post-it")
+    }
+
     func testSettingsOffersImport() {
         app.buttons["Settings"].firstMatch.tap()
         let button = app.buttons["Import from Things…"].firstMatch

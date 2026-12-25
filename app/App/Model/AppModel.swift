@@ -8,7 +8,7 @@ final class AppModel {
     static let shared = AppModel()
 
     enum Panel: Identifiable, Hashable {
-        case when([String]), deadline([String]), tags([String]), move([String]), repeating(String), quickFind, settings
+        case when([String]), deadline([String]), tags([String]), move([String]), repeating(String), quickFind, settings, postIt
 
         var id: Self { self }
     }
@@ -327,7 +327,7 @@ final class AppModel {
         }
     }
 
-    /// whatnext://add?title=…&notes=…&when=tomorrow, whatnext://show?id=…, whatnext://show?list=today
+    /// whatnext://add?title=…&notes=…&when=tomorrow, whatnext://show?id=…, whatnext://show?list=today, whatnext://post-it
     func open(_ url: URL) {
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
@@ -346,6 +346,9 @@ final class AppModel {
         case "show":
             if let id = value("id") { reveal(id) }
             else if let list = value("list").flatMap(ListKind.init) { show(.list(list)) }
+        case "post-it":
+            collapse()
+            panel = .postIt
         default: break
         }
     }

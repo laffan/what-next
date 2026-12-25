@@ -7,8 +7,8 @@ struct PanelView: View {
     var body: some View {
         content
             #if os(macOS)
-            .frame(width: panel == .quickFind ? 520 : 340)
-            .frame(minHeight: 200, maxHeight: 520)
+            .frame(width: panel == .quickFind ? 520 : panel == .postIt ? 460 : 340)
+            .frame(minHeight: panel == .postIt ? 460 : 200, maxHeight: 520)
             #endif
     }
 
@@ -21,6 +21,7 @@ struct PanelView: View {
         case .move(let ids): MovePanel(ids: ids).presentationDetents([.medium, .large])
         case .repeating(let id): RepeatPanel(id: id).presentationDetents([.medium, .large])
         case .quickFind: QuickFind()
+        case .postIt: PostItEditor()
         case .settings: NavigationStack { SettingsView().modifier(PanelFrame(title: "Settings")) }
         }
     }

@@ -15,6 +15,7 @@ A personal to-do app for macOS, iPadOS and iOS, organised the way Things is. The
 - **Groups:** areas contain projects, projects contain headings, and all of them contain to-dos.
 - **To-dos:** notes, checklists, nested tags, start dates, deadlines, reminders and repeats.
 - **Getting around:** Quick Find, drag to reorder, keyboard shortcuts, undo, and Quick Entry from any Mac app with ⌃Space.
+- **Post-it** (experimental): one square note under the lists. Draw and erase with Apple Pencil on an iPad with iOS 18 or newer, and double-tap to write on any device. It syncs, follows light and dark mode, and has a widget. Agents cannot see it.
 - **Calendars:** events from the calendars on the device appear in Today and Upcoming. They are never sent to the server, so agents cannot see them here.
 - **Widgets:** any list, project or area on the Home Screen, desktop or Lock Screen. To-dos can be completed from the widget.
 - **Siri and Shortcuts:** an Add To-Do action.

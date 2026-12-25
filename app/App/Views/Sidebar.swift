@@ -21,6 +21,9 @@ struct Sidebar: View {
                 }
             }
             Section {
+                PostItTile().padding(.vertical, 6).listRowSeparator(.hidden).listRowBackground(Color.clear).selectionDisabled()
+            }
+            Section {
                 ForEach(model.snapshot.sidebar) { item in
                     PlaceRow(item: item).tag(item.kind == .area ? Destination.area(item.id) : .project(item.id))
                 }

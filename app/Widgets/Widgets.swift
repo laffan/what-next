@@ -7,6 +7,7 @@ import WidgetKit
 struct WhatNextWidgets: WidgetBundle {
     var body: some Widget {
         ListWidget()
+        PostItWidget()
     }
 }
 
