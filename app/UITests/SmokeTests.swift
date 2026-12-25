@@ -53,6 +53,8 @@ final class SmokeTests: XCTestCase {
         title.typeText("Paint kitchen\n")
         addTodo("Buy tape")
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["post-it"].firstMatch.waitForExistence(timeout: 5))
+        app.swipeUp() // Projects are below the post-it.
         XCTAssertTrue(app.staticTexts["Paint kitchen"].waitForExistence(timeout: 5), "Project is not in the sidebar")
     }
 
@@ -86,7 +88,10 @@ final class SmokeTests: XCTestCase {
         keepScreenshot("post-it-text")
 
         paper.buttons["Call Sam"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "Tapping a text did not edit it")
+        XCTAssertTrue(paper.buttons["delete-item"].waitForExistence(timeout: 5), "Tapping a text did not select it")
+        XCTAssertFalse(field.exists)
+        paper.buttons["Call Sam"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Tapping a selected text did not edit it")
         field.typeText(" today")
         app.buttons["Done"].firstMatch.tap()
         let tile = app.buttons["post-it"].firstMatch
@@ -100,6 +105,71 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["post-it-paper"].buttons["🍋"].waitForNonExistence(timeout: 5), "Not cleared")
         app.buttons["Undo"].firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any)["post-it-paper"].buttons["🍋"].waitForExistence(timeout: 5), "Clearing was not undone")
+    }
+
+    /// Drags a handle of the selected item by a part of the paper's width.
+    private func drag(_ handle: String, on paper: XCUIElement, dx: Double, dy: Double) {
+        let from = paper.descendants(matching: .any)[handle].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let side = paper.frame.width
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: dx * side, dy: dy * side)))
+    }
+
+    func testPostItHandles() {
+        let paper = openPostIt()
+        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45)).doubleTap()
+        let field = app.descendants(matching: .any)["post-it-text"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Call Sam")
+        paper.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)).tap()
+        let text = paper.buttons["Call Sam"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        XCTAssertTrue(paper.buttons["delete-item"].waitForExistence(timeout: 5), "No handles")
+        let small = text.frame
+        drag("resize", on: paper, dx: 0.12, dy: 0.05)
+        let large = text.frame
+        XCTAssertGreaterThan(large.width, small.width * 1.3, "Not resized")
+        XCTAssertEqual(large.midX, small.midX, accuracy: 3, "Resizing moved it")
+        keepScreenshot("post-it-resized")
+        drag("rotate", on: paper, dx: -0.02, dy: 0.25)
+        XCTAssertGreaterThan(text.frame.height, large.height * 1.5, "Not turned")
+        keepScreenshot("post-it-turned")
+        let before = text.frame
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: paper.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+        XCTAssertGreaterThan(text.frame.midY, before.midY + 20, "Not moved")
+        paper.buttons["delete-item"].tap()
+        XCTAssertTrue(text.waitForNonExistence(timeout: 5), "Not deleted")
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "Deleting was not undone")
+    }
+
+    func testPostItPicture() {
+        // Wider than high and larger than the paper
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1000)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1600, height: 1000))
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 500, y: 200, width: 600, height: 600))
+        }
+        let paper = openPostIt()
+        app.buttons["Paste"].firstMatch.tap()
+        let picture = paper.buttons["Picture"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 15), "Nothing was pasted")
+        XCTAssertEqual(picture.frame.width / picture.frame.height, 1.6, accuracy: 0.05, "Out of shape")
+        XCTAssertLessThan(picture.frame.width, paper.frame.width * 0.6, "Not scaled down")
+        XCTAssertTrue(paper.buttons["delete-item"].waitForExistence(timeout: 5), "A pasted picture is not selected")
+        let width = picture.frame.width
+        drag("resize", on: paper, dx: 0.1, dy: 0.06)
+        XCTAssertGreaterThan(picture.frame.width, width * 1.2, "Not resized")
+        keepScreenshot("post-it-picture")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["post-it"].firstMatch.waitForExistence(timeout: 5))
+        keepScreenshot("post-it-picture-sidebar")
+        _ = openPostIt()
+        picture.tap()
+        paper.buttons["delete-item"].tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 5), "Not deleted")
     }
 
     func testPostItDrawing() throws {

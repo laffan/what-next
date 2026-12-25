@@ -178,14 +178,20 @@ public final class Library: @unchecked Sendable {
         locked { Position(epoch: meta("epoch"), cursor: meta("cursor").flatMap(Int.init) ?? 0) }
     }
 
-    public func pendingChanges(limit: Int = 200) throws -> [Change] {
+    /// - Parameter bytes: where to stop, so that pictures do not add up to more than the server takes at once
+    public func pendingChanges(limit: Int = 200, bytes: Int = 1_000_000) throws -> [Change] {
         try locked {
-            try db.run("SELECT id, kind, fields, stamps, dirty FROM items WHERE dirty != '[]' LIMIT ?", [.int(limit)]) { row in
+            var total = 0
+            return try db.run("SELECT id, kind, fields, stamps, dirty FROM items WHERE dirty != '[]' LIMIT ?", [.int(limit)]) { row in
                 let fields: [String: JSONValue] = try decode(row.text(2))
                 let stamps: [String: Int] = try decode(row.text(3))
                 let dirty: Set<String> = try decode(row.text(4))
                 return Change(id: row.text(0), kind: row.text(1), fields: fields.filter { dirty.contains($0.key) },
                               stamps: stamps.filter { dirty.contains($0.key) && fields[$0.key] != nil })
+            }.prefix { change in
+                // One change always goes, whatever its size.
+                defer { total += change.fields.values.reduce(0) { $0 + ($1.string?.utf8.count ?? 0) } }
+                return total < bytes
             }
         }
     }

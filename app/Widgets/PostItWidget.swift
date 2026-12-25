@@ -23,9 +23,9 @@ struct PostItEntry: TimelineEntry {
     var marks: [PostItMark]
 
     static let sample = PostItEntry(date: .now, marks: [
-        PostItMark(.text(x: 110, y: 130, "Call Sam"), position: 1),
+        PostItMark(.text("Call Sam", room: 850, .init(x: 110, y: 130)), position: 1),
         PostItMark(.ink(stride(from: 0.0, through: 1, by: 0.1).map { InkPoint(x: 110 + 360 * $0, y: 250 + 12 * sin($0 * 9), width: 14) }), position: 2),
-        PostItMark(.text(x: 110, y: 400, "Buy lemons 🍋"), position: 3),
+        PostItMark(.text("Buy lemons 🍋", room: 850, .init(x: 110, y: 400)), position: 3),
     ])
 }
 
