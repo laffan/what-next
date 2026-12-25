@@ -34,12 +34,14 @@ struct Sidebar: View {
         #if os(macOS)
         .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         .safeAreaInset(edge: .bottom) {
-            HStack { newMenu.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize(); Spacer(); SyncBadge() }.padding(12)
+            HStack { newMenu.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize(); Spacer() }.padding(12)
         }
         #else
         .modifier(QuietList())
         .refreshable { await model.syncAndWait() }
         .toolbar {
+            // On iPad the list beside the sidebar shows it.
+            if UIDevice.current.userInterfaceIdiom == .phone { SyncToolbarItem(placement: .topBarTrailing) }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { model.panel = .settings }
             }
@@ -48,8 +50,6 @@ struct Sidebar: View {
             }
             ToolbarItemGroup(placement: .bottomBar) {
                 newMenu
-                Spacer()
-                SyncBadge()
                 Spacer()
                 Button("New To-Do", systemImage: "plus") { model.newTodo() }
             }
@@ -161,19 +161,5 @@ struct PlaceMenu: View {
         Divider()
         // Deleting an area keeps its projects and to-dos, which move out of it.
         Button(item.kind == .area ? "Delete Area" : "Move to Trash", systemImage: "trash", role: .destructive) { model.trash([item.id]) }
-    }
-}
-
-struct SyncBadge: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        switch model.syncState {
-        case .off, .idle: EmptyView()
-        case .syncing: ProgressView().controlSize(.small)
-        case .failed(let reason):
-            Button { model.message = reason } label: { Image(systemName: "exclamationmark.icloud").foregroundStyle(.secondary) }
-                .buttonStyle(.plain).help(reason).accessibilityLabel("Sync problem")
-        }
     }
 }

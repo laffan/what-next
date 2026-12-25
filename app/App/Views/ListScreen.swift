@@ -123,6 +123,7 @@ struct ListScreen: View {
         ToolbarItem(placement: .principal) {
             Text(title).font(.headline).lineLimit(1).opacity(headerVisible ? 0 : 1).accessibilityHidden(headerVisible)
         }
+        SyncToolbarItem(placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
             if model.expanded != nil {
                 Button("Done") { withAnimation { model.collapse() } }.accessibilityIdentifier("done")
@@ -150,14 +151,13 @@ struct ListScreen: View {
             } else {
                 Button("Quick Find", systemImage: "magnifyingglass") { model.panel = .quickFind }
                 Spacer()
-                SyncBadge()
-                Spacer()
                 Button("New To-Do", systemImage: "plus") { withAnimation { model.newTodo() } }
             }
         }
         #else
         // Without the title, the buttons would move to the leading edge.
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) } else { ToolbarItem { Spacer() } }
+        SyncToolbarItem(placement: .automatic)
         ToolbarItemGroup {
             // These two act on the chosen to-dos, so they appear with them.
             if !model.targets.isEmpty {
