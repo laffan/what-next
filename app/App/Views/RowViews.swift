@@ -19,15 +19,14 @@ struct RowView: View {
         case .group(let place):
             Button { model.show(place.kind == .area ? .area(place.id) : .project(place.id)) } label: {
                 HStack(spacing: 8) {
-                    if place.kind == .area { Image(systemName: "cube").foregroundStyle(.secondary) } else { ProgressCircle(project: place) }
+                    if place.kind == .project { ProgressCircle(project: place) }
                     Text(place.displayTitle).fontWeight(.semibold)
                     Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                 }
             }
             .buttonStyle(.plain).modifier(SectionHeader())
         case .evening:
-            Label("This Evening", systemImage: "moon.fill").fontWeight(.semibold)
-                .foregroundStyle(.indigo).modifier(SectionHeader())
+            Text("This Evening").fontWeight(.semibold).modifier(SectionHeader())
         case .day(let day):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -50,11 +49,8 @@ struct RowView: View {
 
 private struct SectionHeader: ViewModifier {
     func body(content: Content) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            content
-            Divider()
-        }
-        .padding(.top, 20).padding(.bottom, 4)
+        content.frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 26).padding(.bottom, 6)
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -69,14 +65,14 @@ private struct HeadingRow: View {
             TextField("New Heading", text: Binding(get: { heading.title }, set: { new in
                 model.update([heading.id], undo: "Typing", key: "\(heading.id)-title") { $0.title = new }
             }))
-            .textFieldStyle(.plain).fontWeight(.semibold).foregroundStyle(Color.accentColor).focused($focused)
+            .textFieldStyle(.plain).fontWeight(.semibold).focused($focused)
             .onSubmit { focused = false }
             Menu {
                 Button("Delete Heading", systemImage: "trash", role: .destructive) { model.trash([heading.id]) }
             } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.secondary).padding(4)
+                Image(systemName: "ellipsis").foregroundStyle(.tertiary).padding(4)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Heading options")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Heading options")
         }
         .modifier(SectionHeader())
         .onAppear {
@@ -127,6 +123,17 @@ private struct TodoRow: View {
         }
     }
 
+    /// Reminder, place and tags in one quiet line under the title
+    private var details: Text? {
+        var parts: [String] = []
+        if let reminder = item.reminder, item.startDate == model.snapshot.today { parts.append(timeLabel(reminder)) }
+        if let place { parts.append(place) }
+        // A tag named like the place would only repeat it.
+        let tags = item.tags.compactMap { model.snapshot[$0]?.displayTitle }.filter { $0 != place }
+        if !tags.isEmpty { parts.append(tags.joined(separator: ", ")) }
+        return parts.isEmpty ? nil : Text(parts.joined(separator: "  ·  "))
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Checkbox(item: item) { withAnimation { model.toggle(item) } }
@@ -134,7 +141,7 @@ private struct TodoRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     WhenBadge(item: item, destination: destination)
-                    Text(item.displayTitle).lineLimit(2)
+                    Text(item.displayTitle).lineLimit(2).layoutPriority(1)
                         .foregroundStyle(item.title.isEmpty || !item.isOpen ? .secondary : .primary)
                     Group {
                         if item.rule != nil { Image(systemName: "repeat").accessibilityLabel("Repeats") }
@@ -142,14 +149,10 @@ private struct TodoRow: View {
                         if !model.snapshot.checklist(of: item.id).isEmpty { Image(systemName: "checklist").accessibilityLabel("Has a checklist") }
                     }
                     .font(.caption2).foregroundStyle(.tertiary)
-                    ForEach(item.tags.compactMap { model.snapshot[$0] }) { TagLabel(title: $0.displayTitle) }
                 }
-                if let place { Text(place).font(.caption).foregroundStyle(.secondary) }
+                if let details { details.font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
-            if let reminder = item.reminder, item.startDate == model.snapshot.today {
-                Label(timeLabel(reminder), systemImage: "bell").font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
-            }
             DeadlineLabel(item: item)
         }
         .padding(.vertical, 6)
@@ -174,11 +177,10 @@ private struct WhenBadge: View {
             if start > today {
                 if showsFutureDate(start) {
                     Text(start.label(today: today)).font(.caption).foregroundStyle(.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 1).background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
                 }
             } else if destination != .list(.today) {
-                Image(systemName: model.snapshot.isEvening(item) ? "moon.fill" : "star.fill").font(.caption)
-                    .foregroundStyle(model.snapshot.isEvening(item) ? .indigo : .yellow).accessibilityLabel("Today")
+                Image(systemName: model.snapshot.isEvening(item) ? "moon.fill" : "star.fill").font(.caption2)
+                    .foregroundStyle(model.snapshot.isEvening(item) ? Color.secondary : .yellow).accessibilityLabel("Today")
             }
         }
     }
@@ -192,8 +194,11 @@ struct DeadlineLabel: View {
 
     var body: some View {
         if let deadline = item.deadline, item.isOpen {
-            Label(deadline.countdown(today: model.snapshot.today), systemImage: "flag.fill")
-                .font(.caption).foregroundStyle(deadline <= model.snapshot.today ? .red : .secondary).labelStyle(.titleAndIcon)
+            HStack(spacing: 4) {
+                Image(systemName: "flag").imageScale(.small).accessibilityLabel("Deadline")
+                Text(deadline.countdown(today: model.snapshot.today))
+            }
+            .font(.caption).foregroundStyle(deadline <= model.snapshot.today ? .red : .secondary).fixedSize()
         }
     }
 }

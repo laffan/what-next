@@ -11,7 +11,12 @@ struct Sidebar: View {
         })
         List(selection: choice) {
             Section {
-                ForEach([ListKind.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash], id: \.self) { list in
+                ForEach([ListKind.inbox, .today, .upcoming, .anytime, .someday], id: \.self) { list in
+                    ListLink(list: list).tag(Destination.list(list))
+                }
+            }
+            Section {
+                ForEach([ListKind.logbook, .trash], id: \.self) { list in
                     ListLink(list: list).tag(Destination.list(list))
                 }
             }
@@ -26,9 +31,10 @@ struct Sidebar: View {
         #if os(macOS)
         .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         .safeAreaInset(edge: .bottom) {
-            HStack { newMenu.menuStyle(.borderlessButton).fixedSize(); Spacer(); SyncBadge() }.padding(12)
+            HStack { newMenu.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize(); Spacer(); SyncBadge() }.padding(12)
         }
         #else
+        .modifier(QuietList())
         .refreshable { await model.syncAndWait() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -42,14 +48,23 @@ struct Sidebar: View {
                 Spacer()
                 SyncBadge()
                 Spacer()
-                Button("New To-Do", systemImage: "plus.circle.fill") { model.newTodo() }.font(.title2)
+                Button("New To-Do", systemImage: "plus") { model.newTodo() }
             }
         }
         #endif
     }
 
+    /// On iOS the plus beside it already means a new to-do.
+    private var newListSymbol: String {
+        #if os(iOS)
+        "folder.badge.plus"
+        #else
+        "plus"
+        #endif
+    }
+
     private var newMenu: some View {
-        Menu("New List", systemImage: "plus") {
+        Menu("New List", systemImage: newListSymbol) {
             Button("New Project", systemImage: "circle") {
                 if case .area(let id)? = model.destination { model.newProject(in: id) } else { model.newProject() }
             }
@@ -57,6 +72,16 @@ struct Sidebar: View {
         }
     }
 }
+
+#if os(iOS)
+/// On iPhone the lists sit on a plain page rather than in cards. The iPad sidebar has no cards to begin with.
+private struct QuietList: ViewModifier {
+    func body(content: Content) -> some View {
+        // Not the size class, which is compact inside the iPad's sidebar too.
+        if UIDevice.current.userInterfaceIdiom == .phone { content.listStyle(.plain).listSectionSpacing(8) } else { content.listStyle(.sidebar) }
+    }
+}
+#endif
 
 private struct ListLink: View {
     var list: ListKind
@@ -69,6 +94,7 @@ private struct ListLink: View {
     var body: some View {
         Label { Text(list.title) } icon: { Image(systemName: list.symbol).foregroundStyle(list.color) }
             .badge(count)
+            .listRowSeparator(.hidden)
             .dropDestination(for: String.self) { texts, _ in
                 let ids = DraggedItems.decode(texts)
                 switch list {
@@ -90,14 +116,19 @@ private struct PlaceRow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Label {
-            Text(item.displayTitle)
-                .fontWeight(item.kind == .area ? .semibold : .regular)
-                .foregroundStyle(item.title.isEmpty || item.start == .someday && item.kind == .project ? .secondary : .primary)
-        } icon: {
-            if item.kind == .area { Image(systemName: "cube").foregroundStyle(.secondary) } else { ProgressCircle(project: item) }
+        Group {
+            if item.kind == .area {
+                Text(item.displayTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            } else {
+                Label {
+                    Text(item.displayTitle).foregroundStyle(item.title.isEmpty || item.start == .someday ? .secondary : .primary)
+                } icon: {
+                    ProgressCircle(project: item)
+                }
+            }
         }
-        .padding(.leading, item.kind == .project && model.snapshot[item.area] != nil ? 8 : 0)
+        .listRowSeparator(.hidden)
         .contextMenu { PlaceMenu(item: item) }
         .dropDestination(for: String.self) { texts, _ in
             let ids = DraggedItems.decode(texts).filter { $0 != item.id }

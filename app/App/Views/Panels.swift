@@ -61,13 +61,13 @@ private struct WhenPanel: View {
                 }
                 Section {
                     option("Today", "star.fill", .yellow, .on(today))
-                    option("This Evening", "moon.fill", .indigo, .evening(today))
+                    option("This Evening", "moon", .secondary, .evening(today))
                     DatePicker("Date", selection: Binding(
                         get: { max(first?.startDate ?? today, today).date() },
                         set: { model.schedule(ids, .on(Day($0))) }
                     ), in: today.date()..., displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
-                    option("Anytime", "square.stack.3d.up.fill", .teal, .anytime)
-                    option("Someday", "archivebox.fill", .brown, .someday)
+                    option("Anytime", "square.stack", .secondary, .anytime)
+                    option("Someday", "archivebox", .secondary, .someday)
                 }
                 if first?.startDate != nil {
                     Section {
@@ -235,7 +235,7 @@ private struct MovePanel: View {
                 if hasProject {
                     place("No Area", "circle.dashed", id: "none") { $0.area = nil }
                 } else if shows("Inbox") {
-                    place("Inbox", "tray.fill", id: "inbox") { $0.schedule(.inbox) }
+                    place("Inbox", "tray", id: "inbox") { $0.schedule(.inbox) }
                 }
                 ForEach(model.snapshot.sidebar.filter { hasProject ? $0.kind == .area : true }) { item in
                     if shows(item.displayTitle) {

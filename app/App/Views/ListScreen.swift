@@ -6,6 +6,8 @@ struct ListScreen: View {
     @Environment(AppModel.self) private var model
     @State private var showLogged = false
     @State private var confirmEmpty = false
+    /// The bar repeats the title only once the large one has scrolled away.
+    @State private var headerVisible = true
     #if os(iOS)
     @State private var editMode = EditMode.inactive
     #endif
@@ -40,7 +42,7 @@ struct ListScreen: View {
         ScrollViewReader { scroller in
             List(selection: $model.selection) {
                 ScreenHeader(destination: destination, place: place).plainRow().selectionDisabled()
-                TagBar(destination: destination).plainRow().selectionDisabled()
+                    .onAppear { headerVisible = true }.onDisappear { headerVisible = false }
                 if destination == .list(.today) {
                     EventList(day: model.snapshot.today).plainRow().selectionDisabled()
                 }
@@ -74,6 +76,7 @@ struct ListScreen: View {
         .environment(\.editMode, $editMode)
         .refreshable { await model.syncAndWait() }
         #else
+        .modifier(BarTitle(hidden: headerVisible))
         .onKeyPress(.space) {
             // Titles and notes in the list need their spaces.
             guard model.expanded == nil, !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
@@ -117,13 +120,16 @@ struct ListScreen: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         #if os(iOS)
+        ToolbarItem(placement: .principal) {
+            Text(title).font(.headline).lineLimit(1).opacity(headerVisible ? 0 : 1).accessibilityHidden(headerVisible)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if model.expanded != nil {
                 Button("Done") { withAnimation { model.collapse() } }.accessibilityIdentifier("done")
             } else if editMode.isEditing {
                 Button("Done") { editMode = .inactive; model.selection = [] }
             } else {
-                Menu("More", systemImage: "ellipsis.circle") { screenMenu }
+                Menu("More", systemImage: "ellipsis") { screenMenu }
             }
         }
         ToolbarItemGroup(placement: .bottomBar) {
@@ -146,22 +152,33 @@ struct ListScreen: View {
                 Spacer()
                 SyncBadge()
                 Spacer()
-                Button("New To-Do", systemImage: "plus.circle.fill") { withAnimation { model.newTodo() } }.font(.title2)
+                Button("New To-Do", systemImage: "plus") { withAnimation { model.newTodo() } }
             }
         }
         #else
+        // Without the title, the buttons would move to the leading edge.
+        if #available(macOS 26, *) { ToolbarSpacer(.flexible) } else { ToolbarItem { Spacer() } }
         ToolbarItemGroup {
-            Button("New To-Do", systemImage: "plus") { model.newTodo() }.help("New To-Do (⌘N)")
-            Group {
+            // These two act on the chosen to-dos, so they appear with them.
+            if !model.targets.isEmpty {
                 Button("When", systemImage: "calendar") { model.panel = .when(model.targets) }.help("When (⌘S)")
                 Button("Move", systemImage: "arrow.right") { model.panel = .move(model.targets) }.help("Move (⇧⌘M)")
             }
-            .disabled(model.targets.isEmpty)
             Button("Quick Find", systemImage: "magnifyingglass") { model.panel = .quickFind }.help("Quick Find (⌘F)")
-            Menu("More", systemImage: "ellipsis.circle") { screenMenu }
+            Button("New To-Do", systemImage: "plus") { model.newTodo() }.help("New To-Do (⌘N)")
+            if hasScreenMenu { Menu("More", systemImage: "ellipsis") { screenMenu }.menuIndicator(.hidden) }
         }
         #endif
     }
+
+    #if os(macOS)
+    private var hasScreenMenu: Bool {
+        switch destination {
+        case .project, .area, .list(.trash): true
+        default: false
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var screenMenu: some View {
@@ -177,6 +194,16 @@ struct ListScreen: View {
         }
     }
 }
+
+#if os(macOS)
+private struct BarTitle: ViewModifier {
+    var hidden: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) { content.toolbar(removing: hidden ? .title : nil) } else { content }
+    }
+}
+#endif
 
 extension View {
     func plainRow() -> some View {
@@ -196,28 +223,29 @@ private struct ScreenHeader: View {
             HStack(spacing: 10) {
                 switch destination {
                 case .list(let list):
-                    Image(systemName: list.symbol).foregroundStyle(list.color)
                     Text(list.title)
                 case .tag:
                     Image(systemName: "tag").foregroundStyle(.secondary)
                     Text(place?.displayTitle ?? "")
                 case .project, .area:
                     if let place {
-                        if place.kind == .project { ProgressCircle(project: place) } else { Image(systemName: "cube").foregroundStyle(.secondary) }
+                        if place.kind == .project { ProgressCircle(project: place) }
                         TextField(place.kind == .project ? "New Project" : "New Area", text: text(place, \.title))
                             .textFieldStyle(.plain).focused($titleFocused).accessibilityIdentifier("place-title")
                             .onSubmit { titleFocused = false }
                     }
                 }
+                Spacer(minLength: 0)
+                TagFilter(destination: destination)
             }
-            .font(.title2.bold())
+            .font(.title.bold())
             .accessibilityAddTraits(.isHeader)
             if let place, place.kind == .project {
                 NotesField(text: text(place, \.notes))
                 FactLine(item: place)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.top, 8).padding(.bottom, 14)
         .onAppear {
             guard let place, model.renaming == place.id else { return }
             model.renaming = nil
@@ -233,36 +261,37 @@ private struct ScreenHeader: View {
     }
 }
 
-/// Tags used in this list. Choosing one narrows the list to it.
-private struct TagBar: View {
+/// Narrows the list to one of the tags used in it. Quiet until a tag is chosen.
+private struct TagFilter: View {
     var destination: Destination
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         let used = model.snapshot.rows(for: destination).compactMap(\.item)
             .reduce(into: Set<String>()) { $0.formUnion(model.snapshot.effectiveTags(of: $1)) }
         let tags = model.snapshot.tags.filter { used.contains($0.id) || $0.id == model.tagFilter }
-        if !tags.isEmpty, place != .tag {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    chip("All", isOn: model.tagFilter == nil) { model.tagFilter = nil }
-                    ForEach(tags) { tag in chip(tag.displayTitle, isOn: model.tagFilter == tag.id) { model.tagFilter = tag.id } }
+        if !tags.isEmpty, !isTagScreen {
+            Menu {
+                Picker("Show", selection: $model.tagFilter.animation()) {
+                    Text("All").tag(String?.none)
+                    ForEach(tags) { Text($0.displayTitle).tag(String?.some($0.id)) }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 5) {
+                    if let chosen = model.snapshot[model.tagFilter] { Text(chosen.displayTitle) }
+                    Image(systemName: model.tagFilter == nil ? "tag" : "tag.fill")
+                }
+                .font(.callout).foregroundStyle(model.tagFilter == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
+                .contentShape(Rectangle())
             }
-            .padding(.bottom, 8)
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Filter by Tag").help("Filter by tag")
         }
     }
 
-    private var place: Kind? { if case .tag = destination { return .tag } else { return nil } }
-
-    private func chip(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(title) { withAnimation { action() } }
-            .buttonStyle(.plain).font(.callout)
-            .padding(.horizontal, 10).padding(.vertical, 3)
-            .foregroundStyle(isOn ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
-            .background(isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(.clear), in: Capsule())
-            .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
+    private var isTagScreen: Bool { if case .tag = destination { true } else { false } }
 }
 
 /// A day's calendar events, beside its to-dos.

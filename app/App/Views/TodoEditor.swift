@@ -7,6 +7,8 @@ struct TodoEditor: View {
     var item: Item
     @Environment(AppModel.self) private var model
     @FocusState private var focus: Field?
+    /// The checklist line under the pointer, which shows its remove button
+    @State private var hovered: String?
 
     private enum Field: Hashable { case title, line(String) }
 
@@ -26,17 +28,16 @@ struct TodoEditor: View {
                     .onSubmit { withAnimation { model.collapse() } }
                 NotesField(text: text(\.notes, "notes"))
                 if !lines.isEmpty { checklist(lines) }
-                if !item.tags.isEmpty {
-                    HStack { ForEach(item.tags.compactMap { model.snapshot[$0] }) { TagLabel(title: $0.displayTitle) } }
+                // One row where there is room, two on a narrow screen
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom) { facts; Spacer(minLength: 60); buttons }
+                    VStack(alignment: .leading, spacing: 14) { facts; buttons.frame(maxWidth: .infinity, alignment: .trailing) }
                 }
-                FactLine(item: item)
-                buttons(hasChecklist: !lines.isEmpty)
+                .padding(.top, 4)
             }
         }
         .padding(14)
-        .background(.background, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.15)))
-        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
         .padding(.vertical, 10)
         .onAppear { if item.title.isEmpty { focus = .title } }
     }
@@ -50,10 +51,9 @@ struct TodoEditor: View {
     private func checklist(_ lines: [Item]) -> some View {
         VStack(spacing: 0) {
             ForEach(lines) { line in
-                Divider()
                 HStack(spacing: 8) {
                     Button { model.update([line.id], undo: "Check") { $0.done.toggle() } } label: {
-                        Image(systemName: line.done ? "checkmark" : "circle").font(.caption).foregroundStyle(Color.accentColor).frame(width: 18, height: 26)
+                        Image(systemName: line.done ? "checkmark" : "circle").font(.caption).foregroundStyle(.secondary).frame(width: 18, height: 26)
                     }
                     .buttonStyle(.plain).accessibilityLabel(line.done ? "Uncheck \(line.title)" : "Check \(line.title)")
                     TextField("", text: Binding(get: { line.title }, set: { new in
@@ -67,16 +67,28 @@ struct TodoEditor: View {
                     }
                     Button("Remove", systemImage: "xmark") { model.trash([line.id]) }
                         .buttonStyle(.plain).labelStyle(.iconOnly).font(.caption2).foregroundStyle(.tertiary)
+                        .opacity(hovered == line.id || focus == .line(line.id) ? 1 : 0)
                 }
-                .font(.callout)
+                .font(.callout).contentShape(Rectangle())
+                .onHover { hovered = $0 ? line.id : hovered == line.id ? nil : hovered }
             }
-            Divider()
         }
     }
 
-    private func buttons(hasChecklist: Bool) -> some View {
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            FactLine(item: item)
+            if !item.tags.isEmpty {
+                Button { model.panel = .tags([item.id]) } label: {
+                    FactLabel(text: item.tags.compactMap { model.snapshot[$0]?.displayTitle }.joined(separator: ", "), symbol: "tag")
+                }
+                .buttonStyle(.plain).font(.callout)
+            }
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 18) {
-            Spacer()
             Button("When", systemImage: "calendar") { model.panel = .when([item.id]) }
             Button("Tags", systemImage: "tag") { model.panel = .tags([item.id]) }
             Button("Checklist", systemImage: "checklist") { focusLine(model.addChecklistLine(to: item.id)) }
@@ -123,19 +135,19 @@ struct FactLine: View {
         let today = model.snapshot.today
         VStack(alignment: .leading, spacing: 5) {
             if item.start == .someday {
-                fact("Someday", "archivebox.fill", .brown, .when([item.id]))
+                fact("Someday", "archivebox", .secondary, .when([item.id]))
             } else if let start = item.startDate {
                 let evening = model.snapshot.isEvening(item)
                 let label = evening ? "This Evening" : start <= today ? "Today" : start.label(today: today)
                 fact(label + (item.reminder.map { ", " + timeLabel($0) } ?? ""), evening ? "moon.fill" : start <= today ? "star.fill" : "calendar",
-                     evening ? .indigo : start <= today ? .yellow : .pink, .when([item.id]))
+                     !evening && start <= today ? .yellow : .secondary, .when([item.id]))
             }
             if let deadline = item.deadline {
-                fact("Deadline: \(deadline.label(today: today))", "flag.fill", deadline <= today ? .red : .secondary, .deadline([item.id]))
+                fact("Deadline: \(deadline.label(today: today))", "flag", deadline <= today ? .red : .secondary, .deadline([item.id]))
             }
             if let rule = item.rule { fact(rule.summary, "repeat", .secondary, .repeating(item.id)) }
             if let source = item.source {
-                Label("Added by \(source)", systemImage: "sparkles").foregroundStyle(.secondary)
+                FactLabel(text: "Added by \(source)", symbol: "sparkles").foregroundStyle(.secondary)
             }
         }
         .font(.callout)
@@ -143,8 +155,22 @@ struct FactLine: View {
 
     private func fact(_ text: String, _ symbol: String, _ color: Color, _ panel: AppModel.Panel) -> some View {
         Button { model.panel = panel } label: {
-            Label { Text(text) } icon: { Image(systemName: symbol).foregroundStyle(color) }
+            FactLabel(text: text, symbol: symbol, color: color)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A small icon and its text, lined up with the others in the editor.
+struct FactLabel: View {
+    var text: String
+    var symbol: String
+    var color = Color.secondary
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol).imageScale(.small).foregroundStyle(color).frame(width: 16).accessibilityHidden(true)
+            Text(text)
+        }
     }
 }

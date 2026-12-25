@@ -6,27 +6,18 @@ extension ListKind {
 
     var symbol: String {
         switch self {
-        case .inbox: "tray.fill"
+        case .inbox: "tray"
         case .today: "star.fill"
         case .upcoming: "calendar"
-        case .anytime: "square.stack.3d.up.fill"
-        case .someday: "archivebox.fill"
-        case .logbook: "checkmark.square.fill"
-        case .trash: "trash.fill"
+        case .anytime: "square.stack"
+        case .someday: "archivebox"
+        case .logbook: "checkmark.square"
+        case .trash: "trash"
         }
     }
 
-    var color: Color {
-        switch self {
-        case .inbox: .blue
-        case .today: .yellow
-        case .upcoming: .pink
-        case .anytime: .teal
-        case .someday: .brown
-        case .logbook: .green
-        case .trash: .gray
-        }
-    }
+    /// Only Today has a color, so it is the one that stands out.
+    var color: Color { self == .today ? .yellow : .secondary }
 }
 
 extension Item {
@@ -84,8 +75,8 @@ struct Checkbox: View {
     var body: some View {
         Button(action: action) {
             RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(item.isOpen ? Color.secondary.opacity(0.7) : .clear,
-                              style: StrokeStyle(lineWidth: 1.3, dash: item.start == .someday && item.isOpen ? [3, 2] : []))
+                .strokeBorder(item.isOpen ? Color.secondary.opacity(0.55) : .clear,
+                              style: StrokeStyle(lineWidth: 1, dash: item.start == .someday && item.isOpen ? [3, 2] : []))
                 .background(item.isOpen ? .clear : Color.accentColor, in: RoundedRectangle(cornerRadius: 4))
                 .overlay {
                     if !item.isOpen {
@@ -107,6 +98,10 @@ struct Checkbox: View {
 struct ProgressCircle: View {
     var project: Item
     @Environment(AppModel.self) private var model
+    @Environment(\.backgroundProminence) private var prominence
+
+    /// White on the iPad's solid highlight, where gray would not show
+    private var color: Color { prominence == .increased ? .white : .secondary }
 
     private var fraction: Double {
         let done = Double(model.completedCounts[project.id] ?? 0)
@@ -116,9 +111,9 @@ struct ProgressCircle: View {
 
     var body: some View {
         Circle()
-            .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.4, dash: project.start == .someday ? [3, 2] : []))
-            .overlay { Pie(fraction: fraction).fill(Color.accentColor).padding(3) }
-            .frame(width: 17, height: 17)
+            .strokeBorder(color, style: StrokeStyle(lineWidth: 1, dash: project.start == .someday ? [3, 2] : []))
+            .overlay { Pie(fraction: fraction).fill(color).padding(2.5) }
+            .frame(width: 15, height: 15)
             .accessibilityLabel("\(Int(fraction * 100)) percent done")
     }
 
@@ -134,16 +129,6 @@ struct ProgressCircle: View {
             path.closeSubpath()
             return path
         }
-    }
-}
-
-struct TagLabel: View {
-    var title: String
-
-    var body: some View {
-        Text(title).font(.caption).foregroundStyle(.secondary)
-            .padding(.horizontal, 7).padding(.vertical, 1)
-            .overlay(Capsule().strokeBorder(.secondary.opacity(0.35)))
     }
 }
 
