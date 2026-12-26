@@ -108,6 +108,61 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Tapping another to-do did not close this one")
     }
 
+    /// Swipes a row to the left, from the empty space beside its title.
+    private func swipe(_ title: String) {
+        let start = app.staticTexts[title].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: 100, dy: 0))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -100, dy: 0)))
+    }
+
+    func testSwipeSelects() {
+        app.staticTexts["Inbox"].firstMatch.tap()
+        for title in ["Dates", "Cheese", "Bread", "Apples"] { addTodo(title) } // Each goes on top
+        func row(_ title: String) -> XCUIElement { app.staticTexts[title].firstMatch }
+        let tray = app.descendants(matching: .any)["selection-tray"].firstMatch
+        XCTAssertFalse(tray.exists)
+
+        swipe("Bread")
+        XCTAssertTrue(tray.waitForExistence(timeout: 5), "A swipe did not select")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'")).firstMatch.exists, "There are handles")
+        row("Apples").tap()
+        XCTAssertFalse(field.exists, "A tap opened the to-do while selecting")
+        keepScreenshot("selecting")
+
+        // Dragging one of the two takes both
+        row("Apples").press(forDuration: 1.2, thenDragTo: row("Dates"))
+        let moved = expectation(for: NSPredicate { _, _ in row("Cheese").frame.minY < min(row("Apples").frame.minY, row("Bread").frame.minY) }, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed, "Not moved together")
+
+        tray.buttons["Trash"].tap()
+        XCTAssertTrue(row("Apples").waitForNonExistence(timeout: 5), "Not in the Trash")
+        XCTAssertTrue(row("Bread").waitForNonExistence(timeout: 5), "Only one is in the Trash")
+        XCTAssertTrue(tray.waitForNonExistence(timeout: 5), "The tray stayed with nothing chosen")
+
+        swipe("Cheese")
+        XCTAssertTrue(tray.waitForExistence(timeout: 5))
+        swipe("Cheese")
+        XCTAssertTrue(tray.waitForNonExistence(timeout: 5), "A second swipe did not take the choice back")
+        row("Cheese").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "A tap no longer opens a to-do")
+        app.buttons["done"].firstMatch.tap()
+
+        showLists()
+        app.staticTexts["Trash"].firstMatch.tap()
+        swipe("Bread")
+        tray.buttons["Put Back"].tap()
+        XCTAssertTrue(row("Bread").waitForNonExistence(timeout: 5), "Not put back")
+    }
+
+    func testPostItFolds() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "The system folds the sections of the iPad's sidebar")
+        let header = app.buttons["post-it-section"].firstMatch, tile = app.buttons["post-it"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        header.tap()
+        XCTAssertTrue(tile.waitForNonExistence(timeout: 5), "Not folded")
+        header.tap() // It is remembered, also for the next test.
+        XCTAssertTrue(tile.waitForExistence(timeout: 5), "Not unfolded")
+    }
+
     func testProject() {
         app.buttons["New List"].firstMatch.tap()
         app.buttons["New Project"].firstMatch.tap()

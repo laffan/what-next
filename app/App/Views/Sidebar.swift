@@ -3,6 +3,7 @@ import WhatNextCore
 
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("showsPostIt") private var showsPostIt = true
     #if os(iOS)
     @State private var frames = RowFrames<Destination>()
     /// The list the plus is over
@@ -15,9 +16,7 @@ struct Sidebar: View {
             if let new { if new != model.destination { model.show(new) } } else { model.collapse(); model.destination = nil }
         })
         List(selection: choice) {
-            Section {
-                PostItTile().padding(.vertical, 6).listRowSeparator(.hidden).listRowBackground(Color.clear).selectionDisabled()
-            }
+            postIt
             Section {
                 ForEach([ListKind.inbox, .today, .upcoming, .anytime, .someday], id: \.self) { list in
                     row(.list(list)) { ListLink(list: list) }
@@ -68,6 +67,33 @@ struct Sidebar: View {
                 }
             }
         }
+        #endif
+    }
+
+    @ViewBuilder
+    private var postIt: some View {
+        let tile = PostItTile().padding(.vertical, 6).listRowSeparator(.hidden).listRowBackground(Color.clear).selectionDisabled()
+        #if os(iOS)
+        if isPhone {
+            // Sections fold only in a sidebar, and the header of one in a plain list would stay on screen while scrolling.
+            Section {
+                Button { withAnimation { showsPostIt.toggle() } } label: {
+                    HStack {
+                        Text("Post-it").fontWeight(.semibold)
+                        Spacer()
+                        Image(systemName: "chevron.right").textSize(Metrics.mark, .semibold).rotationEffect(.degrees(showsPostIt ? 90 : 0))
+                    }
+                    .foregroundStyle(.secondary).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).listRowSeparator(.hidden).selectionDisabled()
+                .accessibilityValue(showsPostIt ? "Expanded" : "Collapsed").accessibilityIdentifier("post-it-section")
+                if showsPostIt { tile }
+            }
+        } else {
+            Section("Post-it", isExpanded: $showsPostIt) { tile }
+        }
+        #else
+        Section("Post-it", isExpanded: $showsPostIt) { tile }
         #endif
     }
 

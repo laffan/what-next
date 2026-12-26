@@ -102,11 +102,12 @@ private struct ProjectRow: View {
             }
             Spacer(minLength: 8)
             DeadlineLabel(item: item)
+            SelectMark(id: item.id)
         }
         .rowHeight()
         .contentShape(Rectangle())
-        .tapToOpen { if item.isOpen, !item.trashed { model.show(.project(item.id)) } }
-        .rowActions(item)
+        .tapToOpen(item) { if item.isOpen, !item.trashed { model.show(.project(item.id)) } }
+        .draggableRow(item)
     }
 }
 
@@ -136,7 +137,8 @@ private struct TodoRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Checkbox(item: item) { withAnimation { model.toggle(item) } }
+            // While selecting, a tap anywhere in the row chooses it.
+            Checkbox(item: item) { withAnimation { model.toggle(item) } }.allowsHitTesting(!model.isSelecting)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     WhenBadge(item: item, destination: destination)
@@ -153,11 +155,12 @@ private struct TodoRow: View {
             }
             Spacer(minLength: 8)
             DeadlineLabel(item: item)
+            SelectMark(id: item.id)
         }
         .rowHeight()
         .contentShape(Rectangle())
-        .tapToOpen { withAnimation { model.expand(item.id) } }
-        .rowActions(item)
+        .tapToOpen(item) { withAnimation { model.expand(item.id) } }
+        .draggableRow(item)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(model.selection.contains(item.id) ? .isSelected : [])
         .accessibilityIdentifier("todo-row")
@@ -205,27 +208,30 @@ struct DeadlineLabel: View {
 }
 
 extension View {
-    /// A tap opens rows on iOS. On the Mac a click selects and a double-click opens, which the list handles.
+    /// A tap opens rows on iOS, or chooses them while selecting. On the Mac a click selects and a double-click opens, which the list handles.
     @ViewBuilder
-    func tapToOpen(_ action: @escaping () -> Void) -> some View {
+    func tapToOpen(_ item: Item, _ action: @escaping () -> Void) -> some View {
         #if os(iOS)
-        modifier(TapToOpen(action: action))
+        modifier(TapToOpen(item: item, action: action))
         #else
         self
         #endif
     }
 
-    func rowActions(_ item: Item) -> some View { modifier(RowActions(item: item)) }
+    func draggableRow(_ item: Item) -> some View { modifier(DraggableRow(item: item)) }
 }
 
 #if os(iOS)
 private struct TapToOpen: ViewModifier {
+    var item: Item
     var action: () -> Void
-    @Environment(\.editMode) private var editMode
+    @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        // While selecting, taps belong to the list.
-        if editMode?.wrappedValue.isEditing == true { content } else { content.onTapGesture(perform: action) }
+        content
+            .onTapGesture { if model.isSelecting { withAnimation(.snappy(duration: 0.2)) { model.toggleSelection(item.id) } } else { action() } }
+            // What a swipe does
+            .accessibilityAction(named: model.selection.contains(item.id) ? "Deselect" : "Select") { model.toggleSelection(item.id) }
     }
 }
 #endif
@@ -244,26 +250,24 @@ struct TapToClose: ViewModifier {
 }
 #endif
 
-private struct RowActions: ViewModifier {
+private struct DraggableRow: ViewModifier {
     var item: Item
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content
-            // Unlike draggable(), this leaves dragging within the list to onMove.
-            .itemProvider { NSItemProvider(object: DraggedItems.encode([item.id]) as NSString) }
-            .swipeActions(edge: .leading) {
-                if !item.trashed { Button("When", systemImage: "calendar") { model.panel = .when([item.id]) }.tint(.yellow) }
-            }
-            .swipeActions(edge: .trailing) {
-                if item.trashed {
-                    Button("Put Back", systemImage: "arrow.uturn.backward") { model.putBack([item.id]) }.tint(.blue)
-                } else {
-                    Button("Trash", systemImage: "trash", role: .destructive) { model.trash([item.id]) }
-                    Button("Move", systemImage: "arrow.right") { model.panel = .move([item.id]) }.tint(.blue)
-                }
-            }
+        // Unlike draggable(), this leaves dragging within the list to onMove.
+        content.itemProvider {
+            // One of several chosen ones takes the others along.
+            let ids = model.selection.contains(item.id) ? Array(model.selection) : [item.id]
+            return NSItemProvider(object: DraggedItems.encode(ids) as NSString)
+        }
     }
+}
+
+/// What is lifted when a row is dragged: the row itself, as wide as when it is selected. Otherwise it would be
+/// everything from one edge of the list to the other, and the part beside the text would cover the sidebar.
+struct DragShape: Shape {
+    func path(in rect: CGRect) -> Path { Path(roundedRect: rect.insetBy(dx: -Metrics.bleed, dy: 0), cornerRadius: 10) }
 }
 
 /// What can be done with one or more to-dos and projects: the More menu, and on the Mac also the context menu.

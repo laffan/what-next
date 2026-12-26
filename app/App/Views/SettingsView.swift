@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var working = false
     #if os(macOS)
     @AppStorage(QuickEntry.settingKey) private var quickEntry = true
+    @AppStorage(MenuBar.settingKey) private var showsNext = false
     #endif
 
     var body: some View {
@@ -46,6 +47,13 @@ struct SettingsView: View {
             }
             ImportSection()
             #if os(macOS)
+            Section {
+                Toggle("Show the next to-do from Today", isOn: $showsNext).onChange(of: showsNext) { MenuBar.shared.showNext() }
+            } header: {
+                Text("Menu Bar")
+            } footer: {
+                Text("What Next stays in the menu bar after its window closes. The next to-do appears beside its icon.")
+            }
             Section("Quick Entry") {
                 Toggle("Open from any app with ⌃Space", isOn: $quickEntry).onChange(of: quickEntry) { QuickEntry.shared.updateHotKey() }
             }

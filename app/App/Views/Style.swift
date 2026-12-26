@@ -144,6 +144,7 @@ enum DraggedItems {
     private static let prefix = "whatnext-items:"
     static func encode(_ ids: [String]) -> String { prefix + ids.joined(separator: ",") }
     static func decode(_ texts: [String]) -> [String] {
-        texts.filter { $0.hasPrefix(prefix) }.flatMap { $0.dropFirst(prefix.count).split(separator: ",").map(String.init) }
+        // Each of several dragged rows can name all of them.
+        Array(Set(texts.filter { $0.hasPrefix(prefix) }.flatMap { $0.dropFirst(prefix.count).split(separator: ",").map(String.init) }))
     }
 }

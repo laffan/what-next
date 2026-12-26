@@ -137,6 +137,22 @@ final class CoreTests: XCTestCase {
         }
     }
 
+    func testNextInToday() {
+        let today = Day.today
+        func todo(_ title: String, _ position: Double, evening: Bool = false, done: Bool = false) -> Item {
+            var item = Item(.todo, title: title)
+            item.schedule(evening ? .evening(today) : .on(today))
+            item.todayPosition = position
+            if done { item.status = .completed }
+            return item
+        }
+        var snapshot = Snapshot([todo("Later", 0, evening: true), todo("Second", 3), todo("", 1), todo("Done", 2, done: true)], today: today)
+        XCTAssertEqual(snapshot.next?.title, "Second", "Done, unnamed or evening to-dos came first")
+        snapshot.remove(snapshot.items.values.filter { $0.title == "Second" }.map(\.id))
+        XCTAssertEqual(snapshot.next?.title, "Later")
+        XCTAssertNil(Snapshot([], today: today).next)
+    }
+
     func testReorder() {
         let list = (1...4).map { n -> Item in var i = Item(.todo, id: "item-\(n)"); i.position = Double(n); return i }
         func order(_ moved: [Item]) -> [String] {

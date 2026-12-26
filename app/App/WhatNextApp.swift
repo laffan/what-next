@@ -118,13 +118,19 @@ struct RootView: View {
         .task(id: phase) {
             guard phase == .active else { return }
             model.becameActive()
-            await model.pollWhileActive()
+            #if os(iOS)
+            await model.poll()
+            #endif
         }
     }
 }
 
 struct AppCommands: Commands {
     var model: AppModel
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
     /// Nothing while a panel is open, so its shortcuts and text fields do not act on the list behind it
     private var ids: [String] { model.panel == nil ? model.targets : [] }
@@ -147,6 +153,10 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
+        #if os(macOS)
+        let _ = (MenuBar.shared.openMainWindow = { [openWindow] in openWindow(id: "main") })
+        let _ = (MenuBar.shared.openSettingsWindow = { [openSettings] in openSettings() })
+        #endif
         CommandGroup(replacing: .newItem) {
             Button("New To-Do") { model.newTodo() }.keyboardShortcut("n")
             Button("New Project") { model.newProject() }.keyboardShortcut("n", modifiers: [.command, .option])

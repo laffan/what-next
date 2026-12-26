@@ -15,9 +15,11 @@ A personal to-do app for macOS, iPadOS and iOS, organised the way Things is. The
 - **Groups:** areas contain projects, projects contain headings, and all of them contain to-dos.
 - **To-dos:** notes, checklists, nested tags, start dates, deadlines, reminders and repeats.
 - **New to-dos** go to the top of the list. On iPhone and iPad, drag the blue + into a list to put one in a certain place, or on the iPhone's main screen onto a list, project or area.
+- **Selecting:** on iPhone and iPad, swipe a to-do or project to the left to select it, then tap or swipe more. A tray at the bottom acts on all of them, and dragging one takes the others along. Another swipe or tap takes one back. On a Mac, swipe with two fingers on the trackpad, or click.
 - **Getting around:** Quick Find, drag to reorder, undo, and Quick Entry from any Mac app with ⌃Space.
+- **Menu bar** (Mac): the app stays there after its window closes, and is in the Dock only while a window is open. A click on the icon shows Today. Settings can put the next to-do beside the icon.
 - **Keyboard** (Mac, and iPad with a keyboard), mostly as in Things: ↑ ↓ choose (⇧ extends, ⌥ goes to the ends), ⌘↑ ⌘↓ move (⌥⌘ to the ends), ⌫ deletes, Return opens, ⌘Return or Escape closes, Space adds, ⌘1–⌘8 and ⌃⌥⌘↑ ↓ switch lists, ⌘← goes back. The menus have the rest.
-- **Post-it** (experimental): one square note above the lists. Draw and erase with Apple Pencil on an iPad with iOS 18 or newer, double-tap to write on any device, and paste pictures. Tap a text or picture to move, resize, turn or delete it. It syncs, follows light and dark mode, and has a widget. Agents cannot see it.
+- **Post-it** (experimental): one square note above the lists, in a section that folds. Draw and erase with Apple Pencil on an iPad with iOS 18 or newer, double-tap to write on any device, and paste pictures. Tap a text or picture to move, resize, turn or delete it. It syncs, follows light and dark mode, and has a widget. Agents cannot see it.
 - **Calendars:** events from the calendars on the device appear in Today and Upcoming. They are never sent to the server, so agents cannot see them here.
 - **Widgets:** any list, project or area on the Home Screen, desktop or Lock Screen. To-dos can be completed from the widget.
 - **Siri and Shortcuts:** an Add To-Do action.

@@ -12,6 +12,7 @@ enum Metrics {
     /// The line under a to-do, dates and deadlines
     static let detail: CGFloat = 14
     static let mark: CGFloat = 12
+    static let selectMark: CGFloat = 21
     static let rowHeight: CGFloat = 44
     /// Around rows with a second line, which end up a little higher
     static let rowPadding: CGFloat = 6
@@ -24,6 +25,7 @@ enum Metrics {
     static let events: CGFloat = 13
     static let detail: CGFloat = 12
     static let mark: CGFloat = 10
+    static let selectMark: CGFloat = 16
     static let rowHeight: CGFloat = 28
     static let rowPadding: CGFloat = 3
     static let heading = (above: CGFloat(30), below: CGFloat(8))

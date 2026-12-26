@@ -41,7 +41,25 @@ extension AppModel {
     }
 
     func escape() {
-        if expanded != nil { closeEditor() } else { selection = [] }
+        if expanded != nil { closeEditor() } else { stopSelecting() }
+    }
+
+    func startSelecting() {
+        collapse()
+        isSelecting = true
+    }
+
+    func stopSelecting() {
+        selection = []
+        isSelecting = false
+    }
+
+    /// A swipe, and a tap while selecting. The arrow keys and ⇧ go on from this row.
+    func toggleSelection(_ id: String) {
+        #if os(iOS)
+        if !isSelecting { startSelecting() }
+        #endif
+        selection.formSymmetricDifference([id])
     }
 
     // MARK: Acting

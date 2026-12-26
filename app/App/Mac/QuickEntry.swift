@@ -5,9 +5,21 @@ import SwiftUI
 import WhatNextCore
 
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) { QuickEntry.shared.updateHotKey() }
-    // Quick Entry and reminders keep working after the window closes.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        QuickEntry.shared.updateHotKey()
+        MenuBar.shared.start()
+        Task { await AppModel.shared.poll() }
+    }
+
+    // The menu bar, Quick Entry and reminders keep working after the window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Opening the app once more, from the Finder or Spotlight
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if hasVisibleWindows || sender.windows.contains(where: { $0.isMiniaturized }) { return true }
+        MenuBar.shared.showMainWindow()
+        return false
+    }
 }
 
 /// A small floating window that adds a to-do from any app.
@@ -41,7 +53,8 @@ final class QuickEntry {
         if panel?.isVisible == true { close() } else { open() }
     }
 
-    private func open() {
+    func open() {
+        guard panel?.isVisible != true else { return }
         previousApp = NSWorkspace.shared.frontmostApplication
         let panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 200),
                           styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)

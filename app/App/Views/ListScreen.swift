@@ -10,8 +10,8 @@ struct ListScreen: View {
     /// The bar repeats the title only once the large one has scrolled away.
     @State private var headerVisible = true
     @State private var frames = RowFrames<String>()
+    @State private var swipe = RowSwipe()
     #if os(iOS)
-    @State private var editMode = EditMode.inactive
     /// Where the plus would drop a new to-do, as an index in the rows
     @State private var gap: Int?
     #else
@@ -43,11 +43,12 @@ struct ListScreen: View {
     }
 
     var body: some View {
-        @Bindable var model = model
         let stored = fromDisk
         let rows = model.snapshot.rows(for: destination, tag: model.tagFilter, logged: stored)
+        // The logged items of a project come after its rows. In the other lists they are the rows.
+        let all = if case .project = destination { rows + stored.map(Row.item) } else { rows }
         ScrollViewReader { scroller in
-            List(selection: $model.selection) {
+            list {
                 ScreenHeader(destination: destination, place: place).plainRow().selectionDisabled()
                     .onAppear { headerVisible = true }.onDisappear { headerVisible = false }
                 if destination == .list(.today) {
@@ -69,6 +70,7 @@ struct ListScreen: View {
             .environment(\.listMargin, Metrics.margin(in: width))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .watchesTaps(model.expanded != nil) { closeOpenTodo(tappedAt: $0, in: rows) }
+            .modifier(SwipeableRows(swipe: swipe, row: { swipeable(at: $0, in: all) }))
             #if os(macOS)
             .focused($hasKeys)
             .onAppear { hasKeys = true }
@@ -85,11 +87,12 @@ struct ListScreen: View {
                 if let id = ids.first, ids.count == 1 { openItem(id) }
             }
             #else
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Out of the way while a to-do is open or several are being chosen
-                if model.expanded == nil, !editMode.isEditing { bottomButtons(rows).transition(.scale(scale: 0.6).combined(with: .opacity)) }
-            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { lowerEdge(rows, all) }
             .sensoryFeedback(trigger: gap) { _, new in new == nil ? nil : .selection }
+            .onChange(of: all.map(\.id)) { _, ids in
+                // What has left the list is no longer chosen. Without this, the tray would go on to change it.
+                if model.isSelecting { model.selection.formIntersection(ids) }
+            }
             #endif
             .onChange(of: model.expanded) { _, id in
                 if let id { withAnimation { scroller.scrollTo(id, anchor: .center) } }
@@ -105,9 +108,8 @@ struct ListScreen: View {
         .toolbar { toolbar }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .environment(\.editMode, $editMode)
         .refreshable { await model.syncAndWait() }
-        .background { ListKeys(isOn: !model.isTyping && model.panel == nil && !editMode.isEditing).accessibilityHidden(true) }
+        .background { ListKeys(isOn: !model.isTyping && model.panel == nil).accessibilityHidden(true) }
         #else
         .modifier(BarTitle(hidden: headerVisible))
         .onKeyPress(.space) {
@@ -132,11 +134,13 @@ struct ListScreen: View {
 
     private func line(_ row: Row, in rows: [Row]) -> some View {
         RowView(row: row, destination: destination)
+            .modifier(SwipeToSelect(id: row.id, swipe: swipe))
+            .contentShape(.dragPreview, DragShape())
             .reportsFrame(of: row.id, to: frames)
             #if os(iOS)
             .modifier(TapToClose(isActive: model.expanded != nil && model.expanded != row.id))
             .modifier(DropGap(isOpen: gap != nil && gap == rows.firstIndex { $0.id == row.id }))
-            .listRowBackground(Highlight(isOn: !editMode.isEditing && model.selection.contains(row.id)))
+            .listRowBackground(Highlight(isOn: model.selection.contains(row.id)))
             #endif
             .plainRow().selectionDisabled(row.item == nil || row.id == model.expanded)
     }
@@ -149,7 +153,30 @@ struct ListScreen: View {
     }
 
     private func move(_ rows: [Row], _ source: IndexSet, _ target: Int) {
+        var source = source
+        // One of several chosen ones takes the others along.
+        if let dragged = source.first.flatMap({ rows[$0].item?.id }), model.selection.contains(dragged) {
+            source.formUnion(IndexSet(rows.indices.filter { rows[$0].item.map { model.selection.contains($0.id) } ?? false }))
+        }
         model.save(model.snapshot.move(rows, from: source, to: target, in: destination), undo: "Move")
+    }
+
+    /// On iOS the system's own selecting adds a circle in front of every row and a handle after it. `isSelecting` does without both.
+    private func list(@ViewBuilder _ content: () -> some View) -> some View {
+        #if os(macOS)
+        @Bindable var model = model
+        return List(selection: $model.selection, content: content)
+        #else
+        return List(content: content)
+        #endif
+    }
+
+    /// The to-do or project at a point, with the space on both sides of it. Not the open one, which has text to select.
+    private func swipeable(at point: CGPoint, in rows: [Row]) -> String? {
+        let margin = Metrics.margin(in: width)
+        let row = rows.first { row in frames[row.id].map { $0.insetBy(dx: -margin, dy: 0).contains(point) } ?? false }
+        guard let row, row.item != nil, row.id != model.expanded else { return nil }
+        return row.id
     }
 
     private func closeOpenTodo(tappedAt point: CGPoint, in rows: [Row]) {
@@ -169,6 +196,18 @@ struct ListScreen: View {
         if item.kind == .project, item.isOpen, !item.trashed { model.show(.project(id)) } else { withAnimation { model.expand(id) } }
     }
     #else
+    private func lowerEdge(_ rows: [Row], _ all: [Row]) -> some View {
+        ZStack(alignment: .bottom) {
+            if model.isSelecting {
+                SelectionTray(ids: all.compactMap { $0.item?.id }.filter { model.selection.contains($0) })
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if model.expanded == nil { // Out of the way while a to-do is open
+                bottomButtons(rows).transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: model.isSelecting)
+    }
+
     private func bottomButtons(_ rows: [Row]) -> some View {
         BottomButtons(plus: PlusButton {
             withAnimation { model.newTodo() }
@@ -206,9 +245,7 @@ struct ListScreen: View {
         if case .project(let id) = destination, let count = model.completedCounts[id] {
             Button(showLogged ? "Hide logged items" : "Show \(count) logged item\(count == 1 ? "" : "s")") { withAnimation { showLogged.toggle() } }
                 .buttonStyle(.plain).textSize(Metrics.detail).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 8).plainRow()
-            ForEach(stored) { item in
-                RowView(row: .item(item), destination: destination).plainRow()
-            }
+            ForEach(stored) { line(.item($0), in: rows) }
         }
     }
 
@@ -222,29 +259,10 @@ struct ListScreen: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if model.expanded != nil {
                 Button("Done") { withAnimation { model.collapse() } }.accessibilityIdentifier("done")
-            } else if editMode.isEditing {
-                Button("Done") { editMode = .inactive; model.selection = [] }
+            } else if model.isSelecting {
+                Button("Done") { withAnimation { model.stopSelecting() } }
             } else {
                 Menu("More", systemImage: "ellipsis") { screenMenu }
-            }
-        }
-        if editMode.isEditing {
-            ToolbarItemGroup(placement: .bottomBar) {
-                let ids = Array(model.selection)
-                Group {
-                    Button("When", systemImage: "calendar") { model.panel = .when(ids) }
-                    Spacer()
-                    Button("Move", systemImage: "arrow.right") { model.panel = .move(ids) }
-                    Spacer()
-                    Button("Tags", systemImage: "tag") { model.panel = .tags(ids) }
-                    Spacer()
-                    Button("Complete", systemImage: "checkmark") { model.setStatus(.completed, of: ids) }
-                    Spacer()
-                    Button("Trash", systemImage: "trash") { model.trash(ids) }
-                }
-                .disabled(ids.isEmpty)
-                Spacer()
-                Menu("More", systemImage: "ellipsis") { TodoMenu(ids: ids) }.disabled(ids.isEmpty)
             }
         }
         #else
@@ -276,7 +294,7 @@ struct ListScreen: View {
     @ViewBuilder
     private var screenMenu: some View {
         #if os(iOS)
-        Button("Select", systemImage: "checkmark.circle") { editMode = .active }
+        Button("Select", systemImage: "checkmark.circle") { withAnimation { model.startSelecting() } }
         #endif
         if case .project(let id) = destination {
             Button("New Heading", systemImage: "text.line.first.and.arrowtriangle.forward") { model.newHeading(in: id) }
@@ -289,7 +307,7 @@ struct ListScreen: View {
 }
 
 #if os(iOS)
-/// Behind a row chosen with the keyboard
+/// Behind a chosen row
 private struct Highlight: View {
     var isOn: Bool
     @Environment(\.listMargin) private var margin

@@ -25,7 +25,11 @@ final class AppModel {
     private(set) var syncState = SyncState.off
 
     var destination: Destination?
-    var selection: Set<String> = []
+    var selection: Set<String> = [] {
+        didSet { if selection.isEmpty, !oldValue.isEmpty { isSelecting = false } }
+    }
+    /// Whether a tap chooses to-dos instead of opening them. A swipe starts it, and it ends with the last one chosen. Not used on the Mac.
+    var isSelecting = false
     /// Which end of the selection the arrow keys move
     var cursor = ListCursor()
     /// Whether a text field has the keyboard, so that keys for the list are left to it
@@ -68,7 +72,12 @@ final class AppModel {
         syncState = connection == nil ? .off : .idle(nil)
         reload()
         reminders.onComplete = { [weak self] id in self?.setStatus(.completed, of: [id]) }
-        reminders.onOpen = { [weak self] id in self?.reveal(id) }
+        reminders.onOpen = { [weak self] id in
+            #if os(macOS)
+            MenuBar.shared.showMainWindow()
+            #endif
+            self?.reveal(id)
+        }
     }
 
     // MARK: Loading
@@ -180,7 +189,7 @@ final class AppModel {
         draft = item.id
         fresh.insert(item.id)
         snapshot.apply([item])
-        selection = []
+        stopSelecting()
         expanded = item.id
     }
 
@@ -193,7 +202,7 @@ final class AppModel {
         guard expanded != id else { return }
         collapse()
         guard snapshot[id]?.kind == .todo else { return }
-        selection = []
+        stopSelecting()
         expanded = id
     }
 
@@ -314,7 +323,7 @@ final class AppModel {
     func show(_ destination: Destination) {
         collapse()
         panel = nil
-        selection = []
+        stopSelecting()
         tagFilter = nil
         if let old = self.destination, old != destination { history = history.suffix(50) + [old] }
         self.destination = destination
@@ -438,11 +447,20 @@ final class AppModel {
         }
     }
 
-    /// Runs while the app is in front, so what agents add shows up without a refresh.
-    func pollWhileActive() async {
+    /// So that a new day, and what agents add, show up without a refresh. On iOS this runs while the app is in front.
+    /// The Mac app goes on in the menu bar, where once in five minutes is enough for the server.
+    func poll() async {
+        #if os(macOS)
+        var skipped = 0
+        #endif
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(30))
             if snapshot.today != .today || library.externalVersion() != externalVersion { reload() }
+            #if os(macOS)
+            skipped += 1
+            guard NSApp.isActive || skipped >= 10 else { continue }
+            skipped = 0
+            #endif
             sync()
         }
     }

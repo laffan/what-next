@@ -49,6 +49,9 @@ public struct Snapshot: Sendable {
     public var todayMain: [Item] { todaySorted { isToday($0) && !isEvening($0) } }
     public var evening: [Item] { todaySorted { isToday($0) && isEvening($0) } }
 
+    /// The first in Today that is not done. One without a title is still being written.
+    public var next: Item? { (todayMain + evening).first { $0.isOpen && !$0.title.isEmpty } }
+
     /// A to-do is held back while its project is gone, in Someday, or scheduled for later.
     private func isHeld(_ item: Item) -> Bool {
         guard let id = item.project else { return false }
