@@ -155,7 +155,8 @@ final class AppModel {
 
     // MARK: To-dos
 
-    func newTodo() {
+    /// - Parameter target: where among `rows` the to-do goes. Otherwise it goes to the top of the list.
+    func newTodo(at target: Int? = nil, of rows: [Row] = []) {
         collapse()
         let place = destination ?? .list(.inbox)
         switch place {
@@ -164,6 +165,11 @@ final class AppModel {
         }
         if destination == nil { destination = .list(.inbox) }
         var item = snapshot.newTodo(in: place)
+        if let target, target <= rows.count {
+            let (placed, moved) = snapshot.newTodo(in: place, at: target, of: rows)
+            item = placed
+            save(moved, undo: "New To-Do")
+        }
         if let tagFilter, !item.tags.contains(tagFilter) { item.tags.append(tagFilter) }
         draft = item.id
         fresh.insert(item.id)

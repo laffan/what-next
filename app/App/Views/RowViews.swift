@@ -70,9 +70,9 @@ private struct HeadingRow: View {
             Menu {
                 Button("Delete Heading", systemImage: "trash", role: .destructive) { model.trash([heading.id]) }
             } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.tertiary).padding(4)
+                IconLabel(title: "Heading options", symbol: "ellipsis").foregroundStyle(.tertiary)
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Heading options")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.vertical, -10).padding(.trailing, -8)
         }
         .modifier(SectionHeader())
         .onAppear {
@@ -229,6 +229,20 @@ private struct TapToOpen: ViewModifier {
 }
 #endif
 
+#if os(iOS)
+/// While a to-do is open, a tap on another row only closes it.
+struct TapToClose: ViewModifier {
+    var isActive: Bool
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isActive { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation { model.collapse() } }.accessibilityHidden(true) }
+        }
+    }
+}
+#endif
+
 private struct RowActions: ViewModifier {
     var item: Item
     @Environment(AppModel.self) private var model
@@ -251,7 +265,7 @@ private struct RowActions: ViewModifier {
     }
 }
 
-/// The context menu for one or more to-dos and projects.
+/// What can be done with one or more to-dos and projects: the More menu, and on the Mac also the context menu.
 struct TodoMenu: View {
     var ids: [String]
     @Environment(AppModel.self) private var model

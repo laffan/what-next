@@ -181,12 +181,44 @@ extension Snapshot {
         return Snapshot.reorder(projects(in: item.area).filter { $0.id != item.id } + [item], moving: [item.id], before: next?.id, by: \.position)
     }
 
-    /// Where a new to-do starts out when it is created while looking at a list.
+    /// The nearest place to `target`, an index in the same sense as in `move`, where a new to-do can go.
+    /// - Returns: nil for lists that do not take new to-dos
+    public func landing(at target: Int, of rows: [Row], in destination: Destination) -> Int? {
+        switch destination {
+        case .list(.logbook), .list(.trash): return nil
+        case .tag: return 0
+        // An area lists its projects first, and Upcoming begins with the name of a day.
+        case .area: return max(target, rows.prefix { $0.item?.kind == .project }.count)
+        case .list(.upcoming): return min(max(target, 1), rows.count)
+        default: return target
+        }
+    }
+
+    /// A new to-do dropped between two rows. It belongs to what it is dropped in, as after a drag.
+    /// - Returns: the to-do, and others whose position changes to make room for it
+    public func newTodo(in destination: Destination, at target: Int, of rows: [Row]) -> (item: Item, moved: [Item]) {
+        var item = newTodo(in: destination)
+        let changed = move(rows + [.item(item)], from: [rows.count], to: target, in: destination)
+        if let placed = changed.first(where: { $0.id == item.id }) { return (placed, changed.filter { $0.id != item.id }) }
+        if destination == .list(.upcoming) {
+            // A month does not say which day, so the to-do shares the one above it.
+            switch rows[..<target].last {
+            case .item(let above)?:
+                if let day = upcomingDate(above) { item.schedule(.on(day)) }
+                item.position = position(after: above, in: siblings(of: above))
+            case .month(let first)?: item.schedule(.on(max(first, today + 8)))
+            default: break
+            }
+        }
+        return (item, [])
+    }
+
+    /// Where a new to-do starts out when it is created while looking at a list: at the top.
     public func newTodo(in destination: Destination) -> Item {
         var item = Item(.todo)
         item.created = Snapshot.milliseconds()
-        item.position = endPosition(.todo)
-        item.todayPosition = endTodayPosition
+        item.position = topPosition
+        item.todayPosition = topTodayPosition
         switch destination {
         case .list(.today): item.schedule(.on(today))
         case .list(.upcoming): item.schedule(.on(today + 1))

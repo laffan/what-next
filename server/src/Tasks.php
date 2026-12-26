@@ -376,11 +376,12 @@ final class Tasks
                 throw new HttpError(400, 'missing_title', 'A title is required.');
             }
             $fields = $this->fields($kind, $input, null);
-            $fields['position'] ??= $this->end($kind, 'position');
+            // New to-dos come first, as in the app. Only in a project do they keep the order in which they were added.
+            $fields['position'] ??= $kind === 'todo' && empty($fields['project']) ? $this->top('position') : $this->end($kind, 'position');
             if ($kind === 'todo' || $kind === 'project') {
                 $fields += [
                     'start' => $kind === 'todo' && empty($fields['project']) && empty($fields['area']) ? 'inbox' : 'anytime',
-                    'todayPosition' => $this->end($kind, 'todayPosition'),
+                    'todayPosition' => $kind === 'todo' ? $this->top('todayPosition') : $this->end($kind, 'todayPosition'),
                     'created' => wn_now_ms(),
                     'source' => $this->source,
                 ];
@@ -639,6 +640,13 @@ final class Tasks
             throw new HttpError(400, "invalid_$name", "\"$name\" must be a list.");
         }
         return $value;
+    }
+
+    /** Above every other to-do and project */
+    private function top(string $field): float|int
+    {
+        $values = array_map(fn ($i) => $i[$field] ?? 0, array_filter($this->live(), $this->isTask(...)));
+        return ($values ? min($values) : 2048) - 1024;
     }
 
     private function end(string $kind, string $field): float|int

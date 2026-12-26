@@ -37,6 +37,8 @@ curl -H "Authorization: Bearer TOKEN" -H "Content-Type: text/plain" \
   --data-binary $'Look this up\nFrom page 12' https://todo.example.com/api/v1/todos
 ```
 
+A new to-do goes to the top of its list. In a project it goes to the end, so that steps added one by one stay in order.
+
 You can also `POST` to `/projects`, `/areas`, `/headings` and `/tags`. Only `title` is required, plus `project` for a heading.
 
 | Field | Value |

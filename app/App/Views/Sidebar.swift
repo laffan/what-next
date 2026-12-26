@@ -3,6 +3,11 @@ import WhatNextCore
 
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
+    #if os(iOS)
+    @State private var frames = RowFrames<Destination>()
+    /// The list the plus is over
+    @State private var target: Destination?
+    #endif
 
     var body: some View {
         // Choosing a row goes through show(), which also closes the open to-do and clears the selection.
@@ -12,7 +17,7 @@ struct Sidebar: View {
         List(selection: choice) {
             Section {
                 ForEach([ListKind.inbox, .today, .upcoming, .anytime, .someday], id: \.self) { list in
-                    ListLink(list: list).tag(Destination.list(list))
+                    row(.list(list)) { ListLink(list: list) }
                 }
             }
             Section {
@@ -25,37 +30,75 @@ struct Sidebar: View {
             }
             Section {
                 ForEach(model.snapshot.sidebar) { item in
-                    PlaceRow(item: item).tag(item.kind == .area ? Destination.area(item.id) : .project(item.id))
+                    row(item.kind == .area ? .area(item.id) : .project(item.id)) { PlaceRow(item: item) }
                 }
                 .onMove { source, target in model.save(model.snapshot.moveInSidebar(from: source, to: target), undo: "Move") }
             }
         }
-        .navigationTitle("What Next")
         #if os(macOS)
+        .navigationTitle("What Next")
         .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         .safeAreaInset(edge: .bottom) {
             HStack { newMenu.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(.secondary).fixedSize(); Spacer() }.padding(12)
         }
         #else
         .modifier(QuietList())
+        // No title: the lists speak for themselves.
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom, spacing: 0) { if isPhone { bottomButtons } }
+        .sensoryFeedback(trigger: target) { _, new in new == nil ? nil : .selection }
         .refreshable { await model.syncAndWait() }
         .toolbar {
             // On iPad the list beside the sidebar shows it.
-            if UIDevice.current.userInterfaceIdiom == .phone { SyncToolbarItem(placement: .topBarTrailing) }
+            if isPhone { SyncToolbarItem(placement: .topBarTrailing) }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Settings", systemImage: "gearshape") { model.panel = .settings }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Quick Find", systemImage: "magnifyingglass") { model.panel = .quickFind }
             }
-            ToolbarItemGroup(placement: .bottomBar) {
-                newMenu
-                Spacer()
-                Button("New To-Do", systemImage: "plus") { model.newTodo() }
+            // The iPad has the big plus in the list beside the sidebar.
+            if !isPhone {
+                ToolbarItemGroup(placement: .bottomBar) {
+                    newMenu
+                    Spacer()
+                    Button("New To-Do", systemImage: "plus") { model.newTodo() }
+                }
             }
         }
         #endif
     }
+
+    /// A list, project or area. On iOS it lights up while the plus is over it.
+    private func row(_ destination: Destination, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            #if os(iOS)
+            .reportsFrame(of: destination, to: frames)
+            .listRowBackground(target == destination ? Color.blue.opacity(0.15) : nil)
+            #endif
+            .tag(destination)
+    }
+
+    #if os(iOS)
+    // Not the size class, which is compact inside the iPad's sidebar too.
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    /// Dropped on a list, project or area, the plus adds a to-do there.
+    private var bottomButtons: some View {
+        BottomButtons(plus: PlusButton {
+            model.newTodo()
+        } drag: { point in
+            target = point.flatMap { frames.nearest(to: $0.y) }
+        } drop: {
+            guard let target else { return }
+            self.target = nil
+            model.show(target)
+            model.newTodo()
+        }) {
+            Menu { newMenuItems } label: { RoundLabel(title: "New List", symbol: newListSymbol) }.menuStyle(.button)
+        }
+    }
+    #endif
 
     /// On iOS the plus beside it already means a new to-do.
     private var newListSymbol: String {
@@ -67,12 +110,15 @@ struct Sidebar: View {
     }
 
     private var newMenu: some View {
-        Menu("New List", systemImage: newListSymbol) {
-            Button("New Project", systemImage: "circle") {
-                if case .area(let id)? = model.destination { model.newProject(in: id) } else { model.newProject() }
-            }
-            Button("New Area", systemImage: "cube") { model.newArea() }
+        Menu("New List", systemImage: newListSymbol) { newMenuItems }
+    }
+
+    @ViewBuilder
+    private var newMenuItems: some View {
+        Button("New Project", systemImage: "circle") {
+            if case .area(let id)? = model.destination { model.newProject(in: id) } else { model.newProject() }
         }
+        Button("New Area", systemImage: "cube") { model.newArea() }
     }
 }
 
@@ -151,6 +197,7 @@ struct PlaceMenu: View {
     var body: some View {
         if item.kind == .project {
             Button("Complete Project", systemImage: "checkmark.circle") { model.setStatus(.completed, of: [item.id]) }
+            Button("Cancel Project", systemImage: "xmark.circle") { model.setStatus(.canceled, of: [item.id]) }
             Button("When…", systemImage: "calendar") { model.panel = .when([item.id]) }
             Button("Deadline…", systemImage: "flag") { model.panel = .deadline([item.id]) }
             Button("Move…", systemImage: "arrow.right") { model.panel = .move([item.id]) }

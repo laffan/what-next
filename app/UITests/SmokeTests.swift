@@ -11,9 +11,15 @@ final class SmokeTests: XCTestCase {
         app.launch()
     }
 
+    private var field: XCUIElement { app.descendants(matching: .any)["todo-title"].firstMatch }
+
     private func addTodo(_ title: String) {
         app.buttons["New To-Do"].firstMatch.tap()
-        let field = app.descendants(matching: .any)["todo-title"].firstMatch
+        nameTodo(title)
+    }
+
+    /// Fill in the to-do that has just opened, and close it.
+    private func nameTodo(_ title: String) {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "The editor did not open")
         field.tap()
         field.typeText(title)
@@ -42,6 +48,57 @@ final class SmokeTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.staticTexts["Logbook"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Buy oat milk"].waitForExistence(timeout: 5), "Not in the Logbook")
+    }
+
+    private func dragPlus(to target: XCUICoordinate) {
+        app.buttons["New To-Do"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target)
+    }
+
+    func testPlusDropsWhereItIsLetGo() {
+        app.staticTexts["Inbox"].firstMatch.tap()
+        addTodo("Third")
+        addTodo("First")
+        let (first, third) = (app.staticTexts["First"], app.staticTexts["Third"])
+        XCTAssertLessThan(first.frame.midY, third.frame.midY, "A new to-do is not at the top")
+        let gap = CGVector(dx: 0, dy: (third.frame.midY - first.frame.midY) / 2)
+        dragPlus(to: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(gap))
+        nameTodo("Second")
+        let second = app.staticTexts["Second"]
+        XCTAssertLessThan(first.frame.midY, second.frame.midY)
+        XCTAssertLessThan(second.frame.midY, third.frame.midY)
+    }
+
+    func testPlusDropsOnAList() {
+        XCTAssertFalse(app.staticTexts["What Next"].exists, "The main screen has a title")
+        dragPlus(to: app.staticTexts["Someday"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        nameTodo("Learn to sail")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.staticTexts["Someday"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Learn to sail"].waitForExistence(timeout: 5), "Not in Someday")
+    }
+
+    func testMoreMenuAndTapOutside() {
+        app.staticTexts["Inbox"].firstMatch.tap()
+        addTodo("Water plants")
+        let row = app.staticTexts["Water plants"].firstMatch
+        row.press(forDuration: 1.2)
+        XCTAssertFalse(app.buttons["Duplicate"].exists, "A long press still opens the menu")
+
+        row.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["More"].firstMatch.tap()
+        let duplicate = app.buttons["Duplicate"].firstMatch
+        XCTAssertTrue(duplicate.waitForExistence(timeout: 5), "The three dots do not open the menu")
+        duplicate.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Not duplicated")
+        XCTAssertTrue(field.exists, "Choosing from the menu closed the to-do")
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Tapping empty space did not close the to-do")
+        row.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        row.tap() // The duplicate, now the only one shown as a row
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Tapping another to-do did not close this one")
     }
 
     func testProject() {

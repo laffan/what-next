@@ -89,19 +89,33 @@ struct TodoEditor: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 18) {
-            Button("When", systemImage: "calendar") { model.panel = .when([item.id]) }
-            Button("Tags", systemImage: "tag") { model.panel = .tags([item.id]) }
-            Button("Checklist", systemImage: "checklist") { focusLine(model.addChecklistLine(to: item.id)) }
-            Button("Deadline", systemImage: "flag") { model.panel = .deadline([item.id]) }
-            Menu("More", systemImage: "ellipsis") { TodoMenu(ids: [item.id]) }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        HStack(spacing: 0) {
+            Button { model.panel = .when([item.id]) } label: { IconLabel(title: "When", symbol: "calendar") }
+            Button { model.panel = .tags([item.id]) } label: { IconLabel(title: "Tags", symbol: "tag") }
+            Button { focusLine(model.addChecklistLine(to: item.id)) } label: { IconLabel(title: "Checklist", symbol: "checklist") }
+            Button { model.panel = .deadline([item.id]) } label: { IconLabel(title: "Deadline", symbol: "flag") }
+            Menu { TodoMenu(ids: [item.id]) } label: { IconLabel(title: "More", symbol: "ellipsis") }
+                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
         }
-        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        // The row stays as low as its icons.
+        .padding(.vertical, -10).padding(.trailing, -8)
     }
 
     private func focusLine(_ id: String) {
         // The new line's field exists only after the next update.
         Task { focus = .line(id) }
+    }
+}
+
+/// An icon that can be tapped in a space larger than itself. The three dots alone are too low to hit with a finger.
+struct IconLabel: View {
+    var title: String
+    var symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol).labelStyle(.iconOnly)
+            .frame(width: 36, height: 40).contentShape(Rectangle())
     }
 }
 

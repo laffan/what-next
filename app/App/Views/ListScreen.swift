@@ -8,8 +8,11 @@ struct ListScreen: View {
     @State private var confirmEmpty = false
     /// The bar repeats the title only once the large one has scrolled away.
     @State private var headerVisible = true
+    @State private var frames = RowFrames<String>()
     #if os(iOS)
     @State private var editMode = EditMode.inactive
+    /// Where the plus would drop a new to-do, as an index in the rows
+    @State private var gap: Int?
     #endif
 
     private var place: Item? {
@@ -46,10 +49,11 @@ struct ListScreen: View {
                 if destination == .list(.today) {
                     EventList(day: model.snapshot.today).plainRow().selectionDisabled()
                 }
-                ForEach(rows) { row in
-                    RowView(row: row, destination: destination).plainRow().selectionDisabled(row.item == nil || row.id == model.expanded)
-                }
+                ForEach(rows) { line($0, in: rows) }
                 .onMove(perform: canReorder ? { move(rows, $0, $1) } : nil)
+                #if os(iOS)
+                if let gap, gap >= rows.count { Color.clear.frame(height: 0).modifier(DropGap(isOpen: true)).plainRow() }
+                #endif
                 if case .project = destination { loggedSection(stored) }
                 if rows.isEmpty, stored.isEmpty, model.tagFilter != nil {
                     Text("Nothing here has this tag.").foregroundStyle(.secondary).plainRow()
@@ -57,11 +61,20 @@ struct ListScreen: View {
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 1)
+            .watchesTaps(model.expanded != nil) { closeOpenTodo(tappedAt: $0, in: rows) }
+            #if os(macOS)
             .contextMenu(forSelectionType: String.self) { ids in
                 TodoMenu(ids: Array(ids))
             } primaryAction: { ids in
                 if let id = ids.first, ids.count == 1 { openItem(id) }
             }
+            #else
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Out of the way while a to-do is open or several are being chosen
+                if model.expanded == nil, !editMode.isEditing { bottomButtons(rows).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+            }
+            .sensoryFeedback(trigger: gap) { _, new in new == nil ? nil : .selection }
+            #endif
             .onChange(of: model.expanded) { _, id in
                 if let id { withAnimation { scroller.scrollTo(id, anchor: .center) } }
             }
@@ -90,6 +103,16 @@ struct ListScreen: View {
         }
     }
 
+    private func line(_ row: Row, in rows: [Row]) -> some View {
+        RowView(row: row, destination: destination)
+            .reportsFrame(of: row.id, to: frames)
+            #if os(iOS)
+            .modifier(TapToClose(isActive: model.expanded != nil && model.expanded != row.id))
+            .modifier(DropGap(isOpen: gap != nil && gap == rows.firstIndex { $0.id == row.id }))
+            #endif
+            .plainRow().selectionDisabled(row.item == nil || row.id == model.expanded)
+    }
+
     private var canReorder: Bool {
         switch destination {
         case .list(.logbook), .list(.trash), .tag: false
@@ -101,10 +124,53 @@ struct ListScreen: View {
         model.save(model.snapshot.move(rows, from: source, to: target, in: destination), undo: "Move")
     }
 
+    private func closeOpenTodo(tappedAt point: CGPoint, in rows: [Row]) {
+        guard let open = model.expanded else { return }
+        if let frame = frames[open], frame.contains(point) { return }
+        #if os(macOS)
+        // Clicking another to-do selects it, which closes the open one as well.
+        if rows.contains(where: { $0.item != nil && frames[$0.id]?.contains(point) == true }) { return }
+        #endif
+        withAnimation { model.collapse() }
+    }
+
+    #if os(macOS)
     private func openItem(_ id: String) {
         guard let item = model.item(id) else { return }
         if item.kind == .project, item.isOpen, !item.trashed { model.show(.project(id)) } else { withAnimation { model.expand(id) } }
     }
+    #else
+    private func bottomButtons(_ rows: [Row]) -> some View {
+        BottomButtons(plus: PlusButton {
+            withAnimation { model.newTodo() }
+        } drag: { point in
+            let new = point.flatMap { target(at: $0.y, in: rows) }
+            if new != gap { withAnimation(.snappy(duration: 0.2)) { gap = new } }
+        } drop: {
+            guard let target = gap else { return }
+            withAnimation {
+                gap = nil
+                model.newTodo(at: target, of: rows)
+            }
+        }) {
+            Button { model.panel = .quickFind } label: { RoundLabel(title: "Quick Find", symbol: "magnifyingglass") }
+        }
+    }
+
+    /// Where a new to-do let go at this height belongs: above the first row whose middle is lower
+    private func target(at y: CGFloat, in rows: [Row]) -> Int? {
+        var target = 0 // Where rows cannot be moved, new to-dos go to the top.
+        if canReorder {
+            for (index, row) in rows.enumerated() {
+                guard let frame = frames[row.id] else { continue } // Scrolled away
+                target = index
+                if frame.midY > y { break }
+                target = index + 1
+            }
+        }
+        return model.snapshot.landing(at: target, of: rows, in: destination)
+    }
+    #endif
 
     @ViewBuilder
     private func loggedSection(_ stored: [Item]) -> some View {
@@ -133,8 +199,8 @@ struct ListScreen: View {
                 Menu("More", systemImage: "ellipsis") { screenMenu }
             }
         }
-        ToolbarItemGroup(placement: .bottomBar) {
-            if editMode.isEditing {
+        if editMode.isEditing {
+            ToolbarItemGroup(placement: .bottomBar) {
                 let ids = Array(model.selection)
                 Group {
                     Button("When", systemImage: "calendar") { model.panel = .when(ids) }
@@ -148,10 +214,8 @@ struct ListScreen: View {
                     Button("Trash", systemImage: "trash") { model.trash(ids) }
                 }
                 .disabled(ids.isEmpty)
-            } else {
-                Button("Quick Find", systemImage: "magnifyingglass") { model.panel = .quickFind }
                 Spacer()
-                Button("New To-Do", systemImage: "plus") { withAnimation { model.newTodo() } }
+                Menu("More", systemImage: "ellipsis") { TodoMenu(ids: ids) }.disabled(ids.isEmpty)
             }
         }
         #else
@@ -223,6 +287,7 @@ private struct ScreenHeader: View {
             HStack(spacing: 10) {
                 switch destination {
                 case .list(let list):
+                    Image(systemName: list.symbol).foregroundStyle(list.color).accessibilityHidden(true)
                     Text(list.title)
                 case .tag:
                     Image(systemName: "tag").foregroundStyle(.secondary)

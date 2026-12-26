@@ -160,6 +160,16 @@ check('reminder needs a date', http('POST', '/api/v1/todos', ['title' => 'x', 'r
 check('edit needs permission', http('PATCH', '/api/v1/todos/' . $todo['body']['id'], ['title' => 'y'], $tool)['status'], 403);
 $moved = http('PATCH', '/api/v1/todos/' . $todo['body']['id'], ['project' => 'Paint kitchen', 'append_notes' => 'Ask about colour', 'deadline' => '2030-01-01', 'when' => 'someday', 'checklist' => ['b', 'c']], $editor)['body'];
 check('edited', [$moved['project']['title'], $moved['notes'], $moved['when'], $moved['reminder'], array_column($moved['checklist'], 'title')], ['Paint kitchen', 'Ask about colour', 'someday', null, ['b', 'c']]);
+foreach (['One', 'Two'] as $title) {
+    http('POST', '/api/v1/todos', ['title' => $title], $tool);
+    http('POST', '/api/v1/todos', ['title' => "$title today", 'when' => 'today', 'project' => 'Paint kitchen'], $tool);
+}
+$titles = fn (string $path) => array_column(http('GET', "/api/v1/$path", null, $tool)['body']['items'], 'title');
+check('new to-dos come first', [$titles('lists/inbox'), $titles('lists/today')], [['Two', 'One', 'Read chapter 3', 'Good'], ['Two today', 'One today']]);
+check('a project keeps the order of its steps', array_slice($titles('todos?project=Paint+kitchen'), -2), ['One today', 'Two today']);
+foreach ([...http('GET', '/api/v1/lists/today', null, $tool)['body']['items'], ...array_slice(http('GET', '/api/v1/lists/inbox', null, $tool)['body']['items'], 0, 2)] as $extra) {
+    http('POST', "/api/v1/todos/{$extra['id']}/complete", null, $editor);
+}
 check('trash', http('DELETE', '/api/v1/todos/' . $todo['body']['id'], null, $editor)['body']['trashed']);
 check('trash list', array_column(http('GET', '/api/v1/lists/trash', null, $tool)['body']['items'], 'title'), ['Call Bob']);
 $today = date('Y-m-d');

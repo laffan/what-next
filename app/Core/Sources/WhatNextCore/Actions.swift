@@ -108,11 +108,16 @@ extension Snapshot {
 
     public var endTodayPosition: Double { (items.values.filter(\.isTask).map(\.todayPosition).max() ?? 0) + 1024 }
 
-    private func siblings(of item: Item) -> [Item] {
+    /// Above every other to-do and project, so that a new to-do comes first in whichever list it is in
+    public var topPosition: Double { (items.values.filter(\.isTask).map(\.position).min() ?? 2048) - 1024 }
+
+    public var topTodayPosition: Double { (items.values.filter(\.isTask).map(\.todayPosition).min() ?? 2048) - 1024 }
+
+    func siblings(of item: Item) -> [Item] {
         items.values.filter { $0.isTask == item.isTask }.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
     }
 
-    private func position(after item: Item, in ordered: [Item]) -> Double {
+    func position(after item: Item, in ordered: [Item]) -> Double {
         guard let index = ordered.firstIndex(where: { $0.id == item.id }), index + 1 < ordered.count else { return item.position + 1024 }
         return (item.position + ordered[index + 1].position) / 2
     }
