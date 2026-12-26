@@ -72,6 +72,13 @@ struct Checkbox: View {
     var item: Item
     var action: () -> Void
 
+    /// How far beside the square a tap still counts
+    #if os(iOS)
+    private let reach: CGFloat = 13
+    #else
+    private let reach: CGFloat = 6
+    #endif
+
     var body: some View {
         Button(action: action) {
             RoundedRectangle(cornerRadius: 4)
@@ -84,11 +91,11 @@ struct Checkbox: View {
                     }
                 }
                 .frame(width: 17, height: 17)
-                .padding(6)
+                .padding(reach)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(-6)
+        .padding(-reach)
         .accessibilityLabel(item.isOpen ? "Complete \(item.displayTitle)" : "Reopen \(item.displayTitle)")
         .accessibilityIdentifier("checkbox")
     }

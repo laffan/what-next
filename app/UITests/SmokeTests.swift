@@ -6,6 +6,7 @@ final class SmokeTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launchArguments = ["-uitest"]
         app.launch()
@@ -27,6 +28,11 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), "\(title) is not listed")
     }
 
+    /// Back to the main screen. On an iPad the sidebar is there already.
+    private func showLists() {
+        if UIDevice.current.userInterfaceIdiom == .phone { app.navigationBars.buttons.firstMatch.tap() }
+    }
+
     func testAddPlanAndComplete() {
         app.staticTexts["Inbox"].firstMatch.tap()
         addTodo("Buy oat milk")
@@ -39,13 +45,13 @@ final class SmokeTests: XCTestCase {
         today.tap()
         app.buttons["done"].firstMatch.tap()
 
-        app.navigationBars.buttons.firstMatch.tap()
+        showLists()
         app.staticTexts["Today"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Buy oat milk"].waitForExistence(timeout: 5), "Not moved to Today")
         app.buttons["Complete Buy oat milk"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Buy oat milk"].waitForNonExistence(timeout: 5), "Still in Today after completing")
 
-        app.navigationBars.buttons.firstMatch.tap()
+        showLists()
         app.staticTexts["Logbook"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Buy oat milk"].waitForExistence(timeout: 5), "Not in the Logbook")
     }
@@ -68,11 +74,12 @@ final class SmokeTests: XCTestCase {
         XCTAssertLessThan(second.frame.midY, third.frame.midY)
     }
 
-    func testPlusDropsOnAList() {
+    func testPlusDropsOnAList() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "On an iPad the plus belongs to the list beside the sidebar")
         XCTAssertFalse(app.staticTexts["What Next"].exists, "The main screen has a title")
         dragPlus(to: app.staticTexts["Someday"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         nameTodo("Learn to sail")
-        app.navigationBars.buttons.firstMatch.tap()
+        showLists()
         app.staticTexts["Someday"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Learn to sail"].waitForExistence(timeout: 5), "Not in Someday")
     }
@@ -109,9 +116,9 @@ final class SmokeTests: XCTestCase {
         title.tap()
         title.typeText("Paint kitchen\n")
         addTodo("Buy tape")
-        app.navigationBars.buttons.firstMatch.tap()
+        showLists()
         XCTAssertTrue(app.buttons["post-it"].firstMatch.waitForExistence(timeout: 5))
-        app.swipeUp() // Projects are below the post-it.
+        app.swipeUp() // Projects are below the post-it and the lists.
         XCTAssertTrue(app.staticTexts["Paint kitchen"].waitForExistence(timeout: 5), "Project is not in the sidebar")
     }
 
@@ -272,5 +279,72 @@ final class SmokeTests: XCTestCase {
         button.tap()
         XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForExistence(timeout: 10)
             || app.buttons["Cancel"].waitForExistence(timeout: 5), "The file browser did not open")
+    }
+
+    /// The keys of Things, on an iPad with a keyboard.
+    /// `.return`, `.escape` and a plain `.delete` would send nothing here, so this uses "\\n" and ⌘., and leaves deleting out.
+    func testKeyboard() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
+        app.staticTexts["Inbox"].firstMatch.tap()
+        for title in ["Cheese", "Bread", "Apples"] { addTodo(title) } // Each goes on top
+        func row(_ title: String) -> XCUIElement { app.staticTexts[title].firstMatch }
+        func order() -> [String] { ["Apples", "Bread", "Cheese"].filter { row($0).exists }.sorted { row($0).frame.minY < row($1).frame.minY } }
+        func expect(_ expected: [String], _ message: String, line: UInt = #line) {
+            let done = expectation(for: NSPredicate { _, _ in order() == expected }, evaluatedWith: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 5), .completed, "\(message): \(order())", line: line)
+        }
+        let title = app.descendants(matching: .any)["todo-title"].firstMatch
+
+        // Choose the first, then move it down
+        app.typeKey(.downArrow, modifierFlags: [])
+        keepScreenshot("keyboard-selected")
+        app.typeKey(.downArrow, modifierFlags: .command)
+        expect(["Bread", "Apples", "Cheese"], "⌘↓ did not move the chosen to-do")
+        app.typeKey(.downArrow, modifierFlags: [.command, .option])
+        expect(["Bread", "Cheese", "Apples"], "⌥⌘↓ did not move it to the end")
+        app.typeKey(.upArrow, modifierFlags: [.command, .option])
+        expect(["Apples", "Bread", "Cheese"], "⌥⌘↑ did not move it to the top")
+
+        // Open the second and write: the same keys belong to the text now
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey("\n", modifierFlags: [])
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Return did not open the to-do")
+        XCTAssertEqual(title.value as? String, "Bread")
+        title.tap()
+        app.typeKey(.rightArrow, modifierFlags: .command)
+        app.typeText(" and x")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
+        app.typeText("butter")
+        XCTAssertEqual(title.value as? String, "Bread and butter", "Space or delete did not reach the text")
+        app.typeKey("\n", modifierFlags: .command)
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "⌘Return did not close the to-do")
+
+        // It stays chosen, so extending starts there
+        app.typeKey(.upArrow, modifierFlags: .shift)
+        app.typeKey("t", modifierFlags: .command)
+        XCTAssertTrue(row("Bread and butter").waitForNonExistence(timeout: 5), "⌘T did not plan it")
+        expect(["Cheese"], "⇧↑ did not extend the selection")
+        app.typeKey("z", modifierFlags: .command)
+        expect(["Apples", "Cheese"], "Not undone")
+
+        // The system has these two for searching in a text
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey("e", modifierFlags: .command)
+        expect([], "⌘E did not plan them for this evening")
+        app.typeKey("z", modifierFlags: .command)
+        expect(["Apples", "Cheese"], "Not undone")
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["Quick Find"].waitForExistence(timeout: 5), "⌘F did not open Quick Find")
+        app.buttons["Cancel"].firstMatch.tap()
+
+        // Going places
+        app.typeKey("2", modifierFlags: .command)
+        XCTAssertTrue(row("Apples").waitForNonExistence(timeout: 5))
+        app.typeKey(.leftArrow, modifierFlags: .command)
+        XCTAssertTrue(row("Apples").waitForExistence(timeout: 5), "⌘← did not go back")
+        app.typeKey(.space, modifierFlags: [])
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Space did not start a to-do")
+        app.typeKey(".", modifierFlags: .command)
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Escape did not close it")
     }
 }

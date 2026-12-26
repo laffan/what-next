@@ -6,6 +6,7 @@ struct ListScreen: View {
     @Environment(AppModel.self) private var model
     @State private var showLogged = false
     @State private var confirmEmpty = false
+    @State private var width: CGFloat = 0
     /// The bar repeats the title only once the large one has scrolled away.
     @State private var headerVisible = true
     @State private var frames = RowFrames<String>()
@@ -13,6 +14,9 @@ struct ListScreen: View {
     @State private var editMode = EditMode.inactive
     /// Where the plus would drop a new to-do, as an index in the rows
     @State private var gap: Int?
+    #else
+    /// Whether the arrow keys go to the list
+    @FocusState private var hasKeys: Bool
     #endif
 
     private var place: Item? {
@@ -60,9 +64,21 @@ struct ListScreen: View {
                 }
             }
             .listStyle(.plain)
+            .textSize(Metrics.row)
             .environment(\.defaultMinListRowHeight, 1)
+            .environment(\.listMargin, Metrics.margin(in: width))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .watchesTaps(model.expanded != nil) { closeOpenTodo(tappedAt: $0, in: rows) }
             #if os(macOS)
+            .focused($hasKeys)
+            .onAppear { hasKeys = true }
+            .onChange(of: model.expanded) { old, new in
+                // Closed with a key: the next key is for the list again, once the text field has let go.
+                if let old, new == nil, model.selection.contains(old) || model.item(old) == nil {
+                    hasKeys = false
+                    Task { hasKeys = true }
+                }
+            }
             .contextMenu(forSelectionType: String.self) { ids in
                 TodoMenu(ids: Array(ids))
             } primaryAction: { ids in
@@ -78,6 +94,9 @@ struct ListScreen: View {
             .onChange(of: model.expanded) { _, id in
                 if let id { withAnimation { scroller.scrollTo(id, anchor: .center) } }
             }
+            .onChange(of: model.cursor.lead) { _, id in
+                if let id, model.selection.contains(id) { scroller.scrollTo(id) }
+            }
             .onChange(of: model.selection) { _, selected in
                 if let open = model.expanded, !selected.isEmpty, !selected.contains(open) { model.collapse() }
             }
@@ -88,6 +107,7 @@ struct ListScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .environment(\.editMode, $editMode)
         .refreshable { await model.syncAndWait() }
+        .background { ListKeys(isOn: !model.isTyping && model.panel == nil && !editMode.isEditing).accessibilityHidden(true) }
         #else
         .modifier(BarTitle(hidden: headerVisible))
         .onKeyPress(.space) {
@@ -96,7 +116,14 @@ struct ListScreen: View {
             model.newTodo()
             return .handled
         }
-        .onExitCommand { model.collapse() }
+        .onExitCommand { model.escape() }
+        .onDeleteCommand { model.deleteSelection() }
+        // The list handles the plain arrows itself.
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            guard press.modifiers.contains(.option), !press.modifiers.contains(.command), !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
+            model.jump(toEnd: press.key == .downArrow, extend: press.modifiers.contains(.shift))
+            return .handled
+        }
         #endif
         .confirmationDialog("Delete everything in the Trash for good?", isPresented: $confirmEmpty) {
             Button("Empty Trash", role: .destructive) { model.emptyTrash() }
@@ -109,6 +136,7 @@ struct ListScreen: View {
             #if os(iOS)
             .modifier(TapToClose(isActive: model.expanded != nil && model.expanded != row.id))
             .modifier(DropGap(isOpen: gap != nil && gap == rows.firstIndex { $0.id == row.id }))
+            .listRowBackground(Highlight(isOn: !editMode.isEditing && model.selection.contains(row.id)))
             #endif
             .plainRow().selectionDisabled(row.item == nil || row.id == model.expanded)
     }
@@ -126,7 +154,8 @@ struct ListScreen: View {
 
     private func closeOpenTodo(tappedAt point: CGPoint, in rows: [Row]) {
         guard let open = model.expanded else { return }
-        if let frame = frames[open], frame.contains(point) { return }
+        // Its card is wider than the row.
+        if let frame = frames[open], frame.insetBy(dx: -Metrics.bleed, dy: 0).contains(point) { return }
         #if os(macOS)
         // Clicking another to-do selects it, which closes the open one as well.
         if rows.contains(where: { $0.item != nil && frames[$0.id]?.contains(point) == true }) { return }
@@ -176,7 +205,7 @@ struct ListScreen: View {
     private func loggedSection(_ stored: [Item]) -> some View {
         if case .project(let id) = destination, let count = model.completedCounts[id] {
             Button(showLogged ? "Hide logged items" : "Show \(count) logged item\(count == 1 ? "" : "s")") { withAnimation { showLogged.toggle() } }
-                .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary).padding(.top, 16).plainRow()
+                .buttonStyle(.plain).textSize(Metrics.detail).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 8).plainRow()
             ForEach(stored) { item in
                 RowView(row: .item(item), destination: destination).plainRow()
             }
@@ -259,6 +288,18 @@ struct ListScreen: View {
     }
 }
 
+#if os(iOS)
+/// Behind a row chosen with the keyboard
+private struct Highlight: View {
+    var isOn: Bool
+    @Environment(\.listMargin) private var margin
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(isOn ? 0.18 : 0)).padding(.horizontal, margin - Metrics.bleed)
+    }
+}
+#endif
+
 #if os(macOS)
 private struct BarTitle: ViewModifier {
     var hidden: Bool
@@ -268,12 +309,6 @@ private struct BarTitle: ViewModifier {
     }
 }
 #endif
-
-extension View {
-    func plainRow() -> some View {
-        listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-    }
-}
 
 /// The large title, with notes and dates for a project.
 private struct ScreenHeader: View {
@@ -303,14 +338,14 @@ private struct ScreenHeader: View {
                 Spacer(minLength: 0)
                 TagFilter(destination: destination)
             }
-            .font(.title.bold())
+            .textSize(Metrics.title, .bold)
             .accessibilityAddTraits(.isHeader)
             if let place, place.kind == .project {
                 NotesField(text: text(place, \.notes))
                 FactLine(item: place)
             }
         }
-        .padding(.top, 8).padding(.bottom, 14)
+        .padding(.top, 12).padding(.bottom, 20)
         .onAppear {
             guard let place, model.renaming == place.id else { return }
             model.renaming = nil
@@ -349,7 +384,7 @@ private struct TagFilter: View {
                     if let chosen = model.snapshot[model.tagFilter] { Text(chosen.displayTitle) }
                     Image(systemName: model.tagFilter == nil ? "tag" : "tag.fill")
                 }
-                .font(.callout).foregroundStyle(model.tagFilter == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
+                .textSize(Metrics.notes).foregroundStyle(model.tagFilter == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.accentColor))
                 .contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -368,7 +403,7 @@ struct EventList: View {
     var body: some View {
         let events = model.calendar.events(on: day)
         if !events.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(events) { event in
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 1.5).fill(event.color).frame(width: 3, height: 14)
@@ -377,7 +412,7 @@ struct EventList: View {
                         }
                         Text(event.title).lineLimit(1)
                     }
-                    .font(.callout)
+                    .textSize(Metrics.events)
                     .accessibilityElement(children: .combine)
                 }
             }

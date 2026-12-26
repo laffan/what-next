@@ -16,16 +16,16 @@ struct TodoEditor: View {
         let lines = model.snapshot.checklist(of: item.id)
         HStack(alignment: .top, spacing: 10) {
             Checkbox(item: item) { withAnimation { model.toggle(item) } }.padding(.top, 2)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 TextField("New To-Do", text: text(\.title, "title"), axis: .vertical)
                     .textFieldStyle(.plain).focused($focus, equals: .title).accessibilityIdentifier("todo-title")
                     .onChange(of: item.title) { _, new in
                         // Return ends the title instead of adding a line to it.
                         guard new.contains("\n") else { return }
                         model.update([item.id], undo: "Typing", key: "\(item.id)-title") { $0.title = new.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
-                        withAnimation { model.collapse() }
+                        close()
                     }
-                    .onSubmit { withAnimation { model.collapse() } }
+                    .onSubmit { close() }
                 NotesField(text: text(\.notes, "notes"))
                 if !lines.isEmpty { checklist(lines) }
                 // One row where there is room, two on a narrow screen
@@ -36,10 +36,27 @@ struct TodoEditor: View {
                 .padding(.top, 4)
             }
         }
-        .padding(14)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
-        .padding(.vertical, 10)
+        .padding(.vertical, 16)
+        // Wider than the rows, so that the checkbox stays in line with theirs.
+        .background { RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.045)).padding(.horizontal, -Metrics.bleed) }
+        .padding(.vertical, 12)
         .onAppear { if item.title.isEmpty { focus = .title } }
+        // Escape closes the to-do also while writing in it.
+        #if os(iOS)
+        .background { Button("") { model.closeEditor() }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
+        #else
+        .onKeyPress(.escape) { model.closeEditor(); return .handled }
+        #endif
+    }
+
+    /// After Return
+    private func close() {
+        #if os(iOS)
+        // Often from the on-screen keyboard, where a row that stays selected would look odd.
+        withAnimation { model.collapse() }
+        #else
+        model.closeEditor()
+        #endif
     }
 
     private func text(_ path: WritableKeyPath<Item, String>, _ name: String) -> Binding<String> {
@@ -54,7 +71,7 @@ struct TodoEditor: View {
             ForEach(lines) { line in
                 HStack(spacing: 8) {
                     Button { model.update([line.id], undo: "Check") { $0.done.toggle() } } label: {
-                        Image(systemName: line.done ? "checkmark" : "circle").font(.caption).foregroundStyle(.secondary).frame(width: 18, height: 26)
+                        Image(systemName: line.done ? "checkmark" : "circle").textSize(Metrics.detail).foregroundStyle(.secondary).frame(width: 18, height: Metrics.rowHeight - 6)
                     }
                     .buttonStyle(.plain).accessibilityLabel(line.done ? "Uncheck \(line.title)" : "Check \(line.title)")
                     TextField("", text: Binding(get: { (model.item(line.id) ?? line).title }, set: { new in
@@ -67,10 +84,10 @@ struct TodoEditor: View {
                         if line.title.isEmpty { model.trash([line.id]) } else { focusLine(model.addChecklistLine(to: item.id, after: line)) }
                     }
                     Button("Remove", systemImage: "xmark") { model.trash([line.id]) }
-                        .buttonStyle(.plain).labelStyle(.iconOnly).font(.caption2).foregroundStyle(.tertiary)
+                        .buttonStyle(.plain).labelStyle(.iconOnly).textSize(Metrics.mark).foregroundStyle(.tertiary)
                         .opacity(hovered == line.id || focus == .line(line.id) ? 1 : 0)
                 }
-                .font(.callout).contentShape(Rectangle())
+                .textSize(Metrics.notes).contentShape(Rectangle())
                 .onHover { hovered = $0 ? line.id : hovered == line.id ? nil : hovered }
             }
         }
@@ -83,7 +100,7 @@ struct TodoEditor: View {
                 Button { model.panel = .tags([item.id]) } label: {
                     FactLabel(text: item.tags.compactMap { model.snapshot[$0]?.displayTitle }.joined(separator: ", "), symbol: "tag")
                 }
-                .buttonStyle(.plain).font(.callout)
+                .buttonStyle(.plain).textSize(Metrics.notes)
             }
         }
     }
@@ -136,7 +153,7 @@ struct NotesField: View {
                 .padding(.horizontal, -5)
                 .accessibilityLabel("Notes")
         }
-        .font(.callout)
+        .textSize(Metrics.notes)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -165,7 +182,7 @@ struct FactLine: View {
                 FactLabel(text: "Added by \(source)", symbol: "sparkles").foregroundStyle(.secondary)
             }
         }
-        .font(.callout)
+        .textSize(Metrics.notes)
     }
 
     private func fact(_ text: String, _ symbol: String, _ color: Color, _ panel: AppModel.Panel) -> some View {

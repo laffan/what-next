@@ -21,7 +21,7 @@ struct RowView: View {
                 HStack(spacing: 8) {
                     if place.kind == .project { ProgressCircle(project: place) }
                     Text(place.displayTitle).fontWeight(.semibold)
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").textSize(Metrics.mark).foregroundStyle(.tertiary)
                 }
             }
             .buttonStyle(.plain).modifier(SectionHeader())
@@ -30,7 +30,7 @@ struct RowView: View {
         case .day(let day):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(day.components.day)").font(.title3.bold())
+                    Text("\(day.components.day)").textSize(Metrics.title, .bold)
                     Text(day - model.snapshot.today == 1 ? "Tomorrow" : day.date().formatted(.dateTime.weekday(.wide)))
                         .foregroundStyle(.secondary).fontWeight(.semibold)
                 }
@@ -39,7 +39,7 @@ struct RowView: View {
             .modifier(SectionHeader())
         case .month(let day):
             Text(day.date().formatted(day.components.year == model.snapshot.today.components.year ? .dateTime.month(.wide) : .dateTime.month(.wide).year()))
-                .font(.title3.bold()).modifier(SectionHeader())
+                .textSize(Metrics.title, .bold).modifier(SectionHeader())
         case .logged(let day):
             Text(day >= model.snapshot.today + -1 ? day.label(today: model.snapshot.today) : day.date().formatted(.dateTime.month(.wide).year()))
                 .fontWeight(.semibold).modifier(SectionHeader())
@@ -50,7 +50,7 @@ struct RowView: View {
 private struct SectionHeader: ViewModifier {
     func body(content: Content) -> some View {
         content.frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 26).padding(.bottom, 6)
+        .padding(.top, Metrics.heading.above).padding(.bottom, Metrics.heading.below)
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -97,13 +97,13 @@ private struct ProjectRow: View {
                     Text(item.displayTitle).fontWeight(.medium).foregroundStyle(item.isOpen ? .primary : .secondary)
                 }
                 if let area = model.snapshot[item.area], destination != .area(area.id) {
-                    Text(area.displayTitle).font(.caption).foregroundStyle(.secondary)
+                    Text(area.displayTitle).textSize(Metrics.detail).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
             DeadlineLabel(item: item)
         }
-        .padding(.vertical, 6)
+        .rowHeight()
         .contentShape(Rectangle())
         .tapToOpen { if item.isOpen, !item.trashed { model.show(.project(item.id)) } }
         .rowActions(item)
@@ -135,10 +135,9 @@ private struct TodoRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(spacing: 10) {
             Checkbox(item: item) { withAnimation { model.toggle(item) } }
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     WhenBadge(item: item, destination: destination)
                     Text(item.displayTitle).lineLimit(2).layoutPriority(1)
@@ -148,17 +147,19 @@ private struct TodoRow: View {
                         if !item.notes.isEmpty { Image(systemName: "doc.text").accessibilityLabel("Has notes") }
                         if !model.snapshot.checklist(of: item.id).isEmpty { Image(systemName: "checklist").accessibilityLabel("Has a checklist") }
                     }
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .textSize(Metrics.mark).foregroundStyle(.tertiary)
                 }
-                if let details { details.font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if let details { details.textSize(Metrics.detail).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
             DeadlineLabel(item: item)
         }
-        .padding(.vertical, 6)
+        .rowHeight()
         .contentShape(Rectangle())
         .tapToOpen { withAnimation { model.expand(item.id) } }
         .rowActions(item)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(model.selection.contains(item.id) ? .isSelected : [])
         .accessibilityIdentifier("todo-row")
     }
 }
@@ -172,14 +173,14 @@ private struct WhenBadge: View {
     var body: some View {
         let today = model.snapshot.today
         if let completed = item.completed, !item.isOpen {
-            Text(Day(Date(timeIntervalSince1970: Double(completed) / 1000)).label(today: today)).font(.caption).foregroundStyle(Color.accentColor)
+            Text(Day(Date(timeIntervalSince1970: Double(completed) / 1000)).label(today: today)).textSize(Metrics.detail).foregroundStyle(Color.accentColor)
         } else if let start = item.startDate {
             if start > today {
                 if showsFutureDate(start) {
-                    Text(start.label(today: today)).font(.caption).foregroundStyle(.secondary)
+                    Text(start.label(today: today)).textSize(Metrics.detail).foregroundStyle(.secondary)
                 }
             } else if destination != .list(.today) {
-                Image(systemName: model.snapshot.isEvening(item) ? "moon.fill" : "star.fill").font(.caption2)
+                Image(systemName: model.snapshot.isEvening(item) ? "moon.fill" : "star.fill").textSize(Metrics.mark)
                     .foregroundStyle(model.snapshot.isEvening(item) ? Color.secondary : .yellow).accessibilityLabel("Today")
             }
         }
@@ -198,7 +199,7 @@ struct DeadlineLabel: View {
                 Image(systemName: "flag").imageScale(.small).accessibilityLabel("Deadline")
                 Text(deadline.countdown(today: model.snapshot.today))
             }
-            .font(.caption).foregroundStyle(deadline <= model.snapshot.today ? .red : .secondary).fixedSize()
+            .textSize(Metrics.detail).foregroundStyle(deadline <= model.snapshot.today ? .red : .secondary).fixedSize()
         }
     }
 }
