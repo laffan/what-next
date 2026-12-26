@@ -1,0 +1,110 @@
+import SwiftUI
+import WhatNextCore
+
+/// What the keys do in a list. The same as in Things.
+extension AppModel {
+    /// The list on screen, without a project's logged items
+    private var rows: [Row] {
+        guard let destination else { return [] }
+        let stored: [Item] = switch destination {
+        case .list(.logbook): (try? library.logbook()) ?? []
+        case .list(.trash): (try? library.trash()) ?? []
+        default: []
+        }
+        return snapshot.rows(for: destination, tag: tagFilter, logged: stored)
+    }
+
+    private var rowIDs: [String] { rows.compactMap(\.item?.id) }
+
+    // MARK: Selecting
+
+    func step(_ offset: Int, extend: Bool = false) {
+        closeEditor()
+        selection = cursor.step(offset, extend: extend, from: selection, in: rowIDs)
+    }
+
+    func jump(toEnd: Bool, extend: Bool = false) {
+        closeEditor()
+        selection = cursor.jump(toEnd: toEnd, extend: extend, from: selection, in: rowIDs)
+    }
+
+    func selectAll() {
+        closeEditor()
+        selection = Set(rowIDs)
+    }
+
+    /// Close the open to-do and leave it selected, so that the keys go on from there.
+    func closeEditor() {
+        guard let open = expanded else { return }
+        withAnimation { collapse() }
+        if item(open) != nil { selection = [open] }
+    }
+
+    func escape() {
+        if expanded != nil { closeEditor() } else { selection = [] }
+    }
+
+    // MARK: Acting
+
+    func openSelection() {
+        guard selection.count == 1, let item = selection.first.flatMap(item) else { return }
+        if item.kind == .project, item.isOpen, !item.trashed { show(.project(item.id)) } else { withAnimation { expand(item.id) } }
+    }
+
+    /// Move to the Trash and select what comes next, so the key can be pressed again.
+    func deleteSelection() {
+        guard destination != .list(.trash), !selection.isEmpty else { return }
+        let ids = rowIDs
+        let chosen = ids.indices.filter { selection.contains(ids[$0]) }
+        let next = chosen.last.flatMap { ids[($0 + 1)...].first } ?? chosen.first.flatMap { ids[..<$0].last }
+        withAnimation { trash(Array(selection)) }
+        selection = next.map { [$0] } ?? []
+    }
+
+    var canMove: Bool {
+        switch destination {
+        case nil, .list(.logbook), .list(.trash), .tag: false
+        default: tagFilter == nil
+        }
+    }
+
+    func move(_ step: MoveStep) {
+        guard canMove, let destination else { return }
+        let changed = snapshot.move(rows, ids: Set(targets), step, in: destination)
+        withAnimation { _ = save(changed, undo: "Move") }
+    }
+
+    func scheduleEvening() { schedule(targets, .evening(snapshot.today)) }
+
+    // MARK: Going places
+
+    /// Up or down in the sidebar
+    func stepInSidebar(_ offset: Int) {
+        let places = ListKind.allCases.map(Destination.list) + snapshot.sidebar.map { $0.kind == .area ? .area($0.id) : .project($0.id) }
+        guard let now = destination.flatMap(places.firstIndex) else { return show(places[0]) }
+        show(places[min(max(now + offset, 0), places.count - 1)])
+    }
+
+    /// From Today or a search to the project or area the to-do is in
+    func showInParent() {
+        guard let id = targets.first, let item = item(id) else { return }
+        if item.project == nil, let area = item.area, snapshot[area] != nil, item.isOpen, !item.trashed {
+            show(.area(area))
+            selection = [id]
+        } else {
+            reveal(id)
+        }
+    }
+}
+
+#if os(macOS)
+/// ⌘ and an arrow move the caret while writing. The menu gets those keys first, and passes them on.
+@MainActor
+enum Typing {
+    static func passes(_ command: Selector) -> Bool {
+        guard let text = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        text.doCommand(by: command)
+        return true
+    }
+}
+#endif

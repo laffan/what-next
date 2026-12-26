@@ -7,6 +7,8 @@ struct WhatNextApp: App {
     @Environment(\.scenePhase) private var phase
     #if os(macOS)
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
+    #else
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     #endif
 
     var body: some Scene {
@@ -31,6 +33,31 @@ struct WhatNextApp: App {
 
 #if os(iOS)
 import BackgroundTasks
+
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    /// The system's own Find has the keys ⌘F and ⌘E, and drops others that want them. So these two replace it.
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .main else { return }
+        builder.remove(menu: .find)
+        builder.insertChild(UIMenu(options: .displayInline, children: [
+            UIKeyCommand(title: "Quick Find…", action: #selector(quickFind), input: "f", modifierFlags: .command),
+            UIKeyCommand(title: "This Evening", action: #selector(thisEvening), input: "e", modifierFlags: .command),
+        ]), atEndOfMenu: .edit)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let model = AppModel.shared
+        return switch action {
+        case #selector(quickFind): model.panel == nil
+        case #selector(thisEvening): model.panel == nil && !model.targets.isEmpty
+        default: super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    @objc private func quickFind() { AppModel.shared.panel = .quickFind }
+    @objc private func thisEvening() { AppModel.shared.scheduleEvening() }
+}
 
 @MainActor
 enum BackgroundSync {
@@ -74,6 +101,12 @@ struct RootView: View {
             Text(model.message ?? "")
         }
         .onOpenURL { model.open($0) }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in model.isTyping = true }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in model.isTyping = true }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in model.isTyping = false }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in model.isTyping = false }
+        #endif
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
         .onAppear {
             #if os(iOS)
@@ -100,6 +133,19 @@ struct AppCommands: Commands {
         Button(title, action: action).keyboardShortcut(key, modifiers: modifiers).disabled(ids.isEmpty)
     }
 
+    /// Keys that a text field or an open panel also uses
+    private var busy: Bool { model.isTyping || model.panel != nil }
+
+    private func move(_ title: String, _ key: KeyEquivalent, _ modifiers: EventModifiers, _ step: MoveStep) -> some View {
+        Button(title) {
+            #if os(macOS)
+            if modifiers == .command, Typing.passes(step == .up ? #selector(NSResponder.moveToBeginningOfDocument(_:)) : #selector(NSResponder.moveToEndOfDocument(_:))) { return }
+            #endif
+            model.move(step)
+        }
+        .keyboardShortcut(key, modifiers: modifiers).disabled(ids.isEmpty || !model.canMove || busy)
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New To-Do") { model.newTodo() }.keyboardShortcut("n")
@@ -111,15 +157,19 @@ struct AppCommands: Commands {
             Divider()
             Button("Sync Now") { model.sync() }.disabled(model.connection == nil)
         }
+        #if os(macOS)
         CommandGroup(after: .textEditing) {
             Button("Quick Find…") { model.panel = .quickFind }.keyboardShortcut("f")
         }
+        #endif
         CommandMenu("Items") {
             item("Mark as Completed", "k") { model.setStatus(.completed, of: ids) }
             item("Mark as Canceled", "k", [.command, .option]) { model.setStatus(.canceled, of: ids) }
             Divider()
             item("Today", "t") { model.schedule(ids, .on(model.snapshot.today)) }
-            item("This Evening", "e") { model.schedule(ids, .evening(model.snapshot.today)) }
+            #if os(macOS)
+            item("This Evening", "e") { model.scheduleEvening() }
+            #endif
             item("Anytime", "r") { model.schedule(ids, .anytime) }
             item("Someday", "o") { model.schedule(ids, .someday) }
             item("When…", "s") { model.panel = .when(ids) }
@@ -129,11 +179,35 @@ struct AppCommands: Commands {
             item("Move…", "m", [.command, .shift]) { model.panel = .move(ids) }
             item("Repeat…", "r", [.command, .shift]) { if let id = ids.first, ids.count == 1 { model.panel = .repeating(id) } }
             Divider()
+            Button("Close To-Do") { model.closeEditor() }.keyboardShortcut(.return).disabled(model.expanded == nil || model.panel != nil)
             item("Duplicate", "d") { model.duplicate(ids) }
             // Not for an open to-do: there, ⌘⌫ deletes text.
-            Button("Move to Trash") { model.trash(ids) }.keyboardShortcut(.delete).disabled(model.selection.isEmpty || ids.isEmpty)
+            Button("Move to Trash") { model.deleteSelection() }.keyboardShortcut(.delete).disabled(model.selection.isEmpty || ids.isEmpty)
+            Divider()
+            move("Move Up", .upArrow, .command, .up)
+            move("Move Down", .downArrow, .command, .down)
+            move("Move to Top", .upArrow, [.command, .option], .top)
+            move("Move to Bottom", .downArrow, [.command, .option], .bottom)
         }
         CommandMenu("Go") {
+            Button("Back") {
+                #if os(macOS)
+                if Typing.passes(#selector(NSResponder.moveToLeftEndOfLine(_:))) { return }
+                #endif
+                model.goBack()
+            }
+            .keyboardShortcut(.leftArrow).disabled(model.history.isEmpty || busy)
+            Button("Open Selected") {
+                #if os(macOS)
+                if Typing.passes(#selector(NSResponder.moveToRightEndOfLine(_:))) { return }
+                #endif
+                model.openSelection()
+            }
+            .keyboardShortcut(.rightArrow).disabled(model.selection.count != 1 || busy)
+            item("Show in Project or Area", "l") { model.showInParent() }
+            Button("Previous in Sidebar") { model.stepInSidebar(-1) }.keyboardShortcut(.upArrow, modifiers: [.command, .control, .option]).disabled(busy)
+            Button("Next in Sidebar") { model.stepInSidebar(1) }.keyboardShortcut(.downArrow, modifiers: [.command, .control, .option]).disabled(busy)
+            Divider()
             ForEach(Array(ListKind.allCases.enumerated()), id: \.element) { index, list in
                 Button(list.title) { model.show(.list(list)) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }

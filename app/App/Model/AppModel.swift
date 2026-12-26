@@ -26,6 +26,12 @@ final class AppModel {
 
     var destination: Destination?
     var selection: Set<String> = []
+    /// Which end of the selection the arrow keys move
+    var cursor = ListCursor()
+    /// Whether a text field has the keyboard, so that keys for the list are left to it
+    var isTyping = false
+    /// Where ⌘← goes back to
+    private(set) var history: [Destination] = []
     /// The to-do opened for editing. It is not part of the selection.
     private(set) var expanded: String?
     /// What menu commands act on
@@ -304,7 +310,15 @@ final class AppModel {
         panel = nil
         selection = []
         tagFilter = nil
+        if let old = self.destination, old != destination { history = history.suffix(50) + [old] }
         self.destination = destination
+    }
+
+    func goBack() {
+        guard let last = history.popLast() else { return }
+        let rest = history
+        show(last)
+        history = rest
     }
 
     /// Go to the list an item is in and select it.

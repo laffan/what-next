@@ -11,6 +11,9 @@ struct Sidebar: View {
         })
         List(selection: choice) {
             Section {
+                PostItTile().padding(.vertical, 6).listRowSeparator(.hidden).listRowBackground(Color.clear).selectionDisabled()
+            }
+            Section {
                 ForEach([ListKind.inbox, .today, .upcoming, .anytime, .someday], id: \.self) { list in
                     ListLink(list: list).tag(Destination.list(list))
                 }
@@ -19,9 +22,6 @@ struct Sidebar: View {
                 ForEach([ListKind.logbook, .trash], id: \.self) { list in
                     ListLink(list: list).tag(Destination.list(list))
                 }
-            }
-            Section {
-                PostItTile().padding(.vertical, 6).listRowSeparator(.hidden).listRowBackground(Color.clear).selectionDisabled()
             }
             Section {
                 ForEach(model.snapshot.sidebar) { item in
@@ -38,6 +38,8 @@ struct Sidebar: View {
         }
         #else
         .modifier(QuietList())
+        .textSize(Metrics.row)
+        .environment(\.defaultMinListRowHeight, Metrics.rowHeight)
         .refreshable { await model.syncAndWait() }
         .toolbar {
             // On iPad the list beside the sidebar shows it.
@@ -121,7 +123,7 @@ private struct PlaceRow: View {
     var body: some View {
         Group {
             if item.kind == .area {
-                Text(item.displayTitle).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 12)
+                Text(item.displayTitle).fontWeight(.semibold).foregroundStyle(.secondary).padding(.top, 16)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             } else {
                 Label {
