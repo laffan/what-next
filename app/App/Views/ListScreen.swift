@@ -59,7 +59,7 @@ struct ListScreen: View {
                 #if os(iOS)
                 if let gap, gap >= rows.count { Color.clear.frame(height: 0).modifier(DropGap(isOpen: true)).plainRow() }
                 #endif
-                if case .project = destination { loggedSection(stored) }
+                if case .project = destination { loggedSection(stored, after: rows) }
                 if rows.isEmpty, stored.isEmpty, model.tagFilter != nil {
                     Text("Nothing here has this tag.").foregroundStyle(.secondary).plainRow()
                 }
@@ -241,7 +241,7 @@ struct ListScreen: View {
     #endif
 
     @ViewBuilder
-    private func loggedSection(_ stored: [Item]) -> some View {
+    private func loggedSection(_ stored: [Item], after rows: [Row]) -> some View {
         if case .project(let id) = destination, let count = model.completedCounts[id] {
             Button(showLogged ? "Hide logged items" : "Show \(count) logged item\(count == 1 ? "" : "s")") { withAnimation { showLogged.toggle() } }
                 .buttonStyle(.plain).textSize(Metrics.detail).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 8).plainRow()
