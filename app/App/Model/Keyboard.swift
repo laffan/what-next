@@ -21,6 +21,9 @@ extension AppModel {
         return items.map(\.id)
     }
 
+    /// Whether the plain keys belong to the list, and not to a text or a panel
+    var keysAreForList: Bool { destination != nil && !isTyping && panel == nil }
+
     // MARK: Selecting
 
     func step(_ offset: Int, extend: Bool = false) {

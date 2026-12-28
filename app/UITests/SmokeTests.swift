@@ -426,5 +426,15 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5), "Space did not start a to-do")
         app.typeKey(".", modifierFlags: .command)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Escape did not close it")
+
+        // A tap in the sidebar gives it the keyboard, but the arrows are for the list
+        app.staticTexts["Anytime"].firstMatch.tap()
+        XCTAssertTrue(row("Apples").waitForNonExistence(timeout: 5))
+        app.staticTexts["Inbox"].firstMatch.tap()
+        XCTAssertTrue(row("Apples").waitForExistence(timeout: 5))
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey("\n", modifierFlags: [])
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "↓ after a tap in the sidebar did not select a to-do")
+        XCTAssertEqual(title.value as? String, "Apples")
     }
 }

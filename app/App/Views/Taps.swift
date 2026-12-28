@@ -38,11 +38,11 @@ extension View {
 
 #if os(iOS)
 extension UIView {
-    /// The view of the whole screen that this one is on
-    var screenView: UIView? {
+    /// What controls the whole screen that this view is on
+    var screenController: UIViewController? {
         var responder: UIResponder? = self
         while let current = responder, !(current is UIViewController) { responder = current.next }
-        return (responder as? UIViewController)?.view
+        return responder as? UIViewController
     }
 }
 
@@ -75,7 +75,7 @@ private struct TapWatcher: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             recognizer.view?.removeGestureRecognizer(recognizer)
-            if window != nil { screenView?.addGestureRecognizer(recognizer) }
+            if window != nil { screenController?.view.addGestureRecognizer(recognizer) }
         }
 
         @objc private func tapped() { onTap(recognizer.location(in: self)) }

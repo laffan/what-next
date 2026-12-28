@@ -142,7 +142,7 @@ private struct SwipeWatcher: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             recognizer.view?.removeGestureRecognizer(recognizer)
-            if window != nil { screenView?.addGestureRecognizer(recognizer) }
+            if window != nil { screenController?.view.addGestureRecognizer(recognizer) }
         }
 
         @objc private func swiped() {

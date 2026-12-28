@@ -108,7 +108,7 @@ struct ListScreen: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.syncAndWait() }
-        .background { ListKeys(isOn: !model.isTyping && model.panel == nil, chosen: model.selection).accessibilityHidden(true) }
+        .background { ListKeys(isOn: model.keysAreForList, chosen: model.selection).accessibilityHidden(true) }
         #else
         .modifier(BarTitle(hidden: headerVisible))
         .onKeyPress(.space) {

@@ -45,7 +45,7 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
         super.didMoveToWindow()
         takeKeyboard()
         watcher.view?.removeGestureRecognizer(watcher)
-        if window != nil { screenView?.addGestureRecognizer(watcher) }
+        if window != nil { screenController?.view.addGestureRecognizer(watcher) }
     }
 
     /// SwiftUI's taps do not tell which keys are held.
@@ -63,23 +63,16 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     override var keyCommands: [UIKeyCommand]? { isOn ? Self.commands : nil }
 
     private static let commands: [UIKeyCommand] = {
-        let up = UIKeyCommand.inputUpArrow, down = UIKeyCommand.inputDownArrow
-        let arrows: [UIKeyModifierFlags] = [[], .shift, .alternate, [.alternate, .shift], .command, [.command, .alternate], [.command, .alternate, .control]]
         let others: [(String, UIKeyModifierFlags)] = [
             (UIKeyCommand.inputLeftArrow, .command), (UIKeyCommand.inputRightArrow, .command), (UIKeyCommand.inputEscape, []),
             ("\r", []), (" ", []), ("\u{8}", []), (UIKeyCommand.inputDelete, []), ("a", .command),
         ]
-        return (arrows.flatMap { [(up, $0), (down, $0)] } + others).map { input, flags in
-            let command = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(pressed))
-            command.wantsPriorityOverSystemBehavior = true
-            return command
-        }
+        return UIKeyCommand.arrows(#selector(pressed)) + others.map { UIKeyCommand.overSystem($0, $1, #selector(pressed)) }
     }()
 
     @objc private func pressed(_ command: UIKeyCommand) {
         switch command.input {
-        case UIKeyCommand.inputUpArrow: arrow(down: false, command.modifierFlags)
-        case UIKeyCommand.inputDownArrow: arrow(down: true, command.modifierFlags)
+        case UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow: model.arrow(command)
         case UIKeyCommand.inputLeftArrow: model.goBack()
         case UIKeyCommand.inputRightArrow, "\r": model.openSelection()
         case " ": withAnimation { model.newTodo() }
@@ -88,17 +81,79 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
         default: model.deleteSelection()
         }
     }
+}
 
-    private func arrow(down: Bool, _ flags: UIKeyModifierFlags) {
+/// The arrows for the list while the sidebar has the keyboard, which it takes with every tap or click there.
+/// A key goes from what has the keyboard up through everything around it, and never to the list beside it.
+/// So these belong to the split view, which is around both. Only the arrows: once one has selected something, `ListKeys` takes over.
+struct SidebarKeys: UIViewRepresentable {
+    /// Never while writing, as the arrows would no longer move the caret
+    var isOn: Bool
+
+    func makeUIView(context: Context) -> HolderView { HolderView() }
+    func updateUIView(_ view: HolderView, context: Context) { view.isOn = isOn }
+
+    final class HolderView: UIView {
+        var isOn = false {
+            didSet { if isOn != oldValue { place() } }
+        }
+        private let commands = UIKeyCommand.arrows(#selector(UISplitViewController.arrowForList))
+        private weak var holder: UISplitViewController?
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("Not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            Task { place() } // Once the split view has this column
+        }
+
+        private func place() {
+            let split = isOn ? screenController?.splitViewController : nil
+            guard split !== holder else { return }
+            for command in commands {
+                holder?.removeKeyCommand(command)
+                split?.addKeyCommand(command)
+            }
+            holder = split
+        }
+    }
+}
+
+extension UISplitViewController {
+    @objc fileprivate func arrowForList(_ command: UIKeyCommand) { AppModel.shared.arrow(command) }
+}
+
+extension UIKeyCommand {
+    /// Before the system uses the key to scroll or to move through the sidebar
+    fileprivate static func overSystem(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
+        let command = UIKeyCommand(input: input, modifierFlags: flags, action: action)
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+
+    fileprivate static func arrows(_ action: Selector) -> [UIKeyCommand] {
+        let held: [UIKeyModifierFlags] = [[], .shift, .alternate, [.alternate, .shift], .command, [.command, .alternate], [.command, .alternate, .control]]
+        return held.flatMap { [overSystem(inputUpArrow, $0, action), overSystem(inputDownArrow, $0, action)] }
+    }
+}
+
+extension AppModel {
+    fileprivate func arrow(_ command: UIKeyCommand) {
+        let down = command.input == UIKeyCommand.inputDownArrow, flags = command.modifierFlags
         let extend = flags.contains(.shift), far = flags.contains(.alternate)
         if flags.contains(.control) {
-            model.stepInSidebar(down ? 1 : -1)
+            stepInSidebar(down ? 1 : -1)
         } else if flags.contains(.command) {
-            model.move(far ? (down ? .bottom : .top) : (down ? .down : .up))
+            move(far ? (down ? .bottom : .top) : (down ? .down : .up))
         } else if far {
-            model.jump(toEnd: down, extend: extend)
+            jump(toEnd: down, extend: extend)
         } else {
-            model.step(down ? 1 : -1, extend: extend)
+            step(down ? 1 : -1, extend: extend)
         }
     }
 }
