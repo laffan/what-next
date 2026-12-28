@@ -28,6 +28,8 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     var chosen: Set<String> = [] {
         didSet { if chosen != oldValue, !chosen.isEmpty { takeKeyboard() } }
     }
+    /// The ⇧ keys that are down. An arrow with ⇧ can arrive as the command for the arrow alone.
+    private var shifts: Set<UIKeyboardHIDUsage> = []
 
     init(model: AppModel) {
         self.model = model
@@ -60,6 +62,30 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
         Task { if isOn, !model.isTyping, window != nil { becomeFirstResponder() } }
     }
 
+    override func resignFirstResponder() -> Bool {
+        shifts = [] // Letting go of them may no longer be told here
+        return super.resignFirstResponder()
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        shifts.formUnion(Self.shifts(in: presses))
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        shifts.subtract(Self.shifts(in: presses))
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        shifts.subtract(Self.shifts(in: presses))
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private static func shifts(in presses: Set<UIPress>) -> [UIKeyboardHIDUsage] {
+        presses.compactMap { $0.key?.keyCode }.filter { $0 == .keyboardLeftShift || $0 == .keyboardRightShift }
+    }
+
     override var keyCommands: [UIKeyCommand]? { isOn ? Self.commands : nil }
 
     private static let commands: [UIKeyCommand] = {
@@ -72,7 +98,7 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func pressed(_ command: UIKeyCommand) {
         switch command.input {
-        case UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow: model.arrow(command)
+        case UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow: model.arrow(command, shift: !shifts.isEmpty)
         case UIKeyCommand.inputLeftArrow: model.goBack()
         case UIKeyCommand.inputRightArrow, "\r": model.openSelection()
         case " ": withAnimation { model.newTodo() }
@@ -136,16 +162,17 @@ extension UIKeyCommand {
         return command
     }
 
+    /// Those with ⇧ come first, as the ones without it seem to match as well.
     fileprivate static func arrows(_ action: Selector) -> [UIKeyCommand] {
-        let held: [UIKeyModifierFlags] = [[], .shift, .alternate, [.alternate, .shift], .command, [.command, .alternate], [.command, .alternate, .control]]
+        let held: [UIKeyModifierFlags] = [[.alternate, .shift], .shift, .alternate, [], .command, [.command, .alternate], [.command, .alternate, .control]]
         return held.flatMap { [overSystem(inputUpArrow, $0, action), overSystem(inputDownArrow, $0, action)] }
     }
 }
 
 extension AppModel {
-    fileprivate func arrow(_ command: UIKeyCommand) {
+    fileprivate func arrow(_ command: UIKeyCommand, shift: Bool = false) {
         let down = command.input == UIKeyCommand.inputDownArrow, flags = command.modifierFlags
-        let extend = flags.contains(.shift), far = flags.contains(.alternate)
+        let extend = shift || flags.contains(.shift), far = flags.contains(.alternate)
         if flags.contains(.control) {
             stepInSidebar(down ? 1 : -1)
         } else if flags.contains(.command) {
