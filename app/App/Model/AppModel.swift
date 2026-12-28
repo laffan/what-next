@@ -24,7 +24,11 @@ final class AppModel {
     private(set) var connection: Connection?
     private(set) var syncState = SyncState.off
 
-    var destination: Destination?
+    var destination: Destination? {
+        didSet { if destination != oldValue { showsLogged = false } }
+    }
+    /// Whether the project on screen shows its logged items too
+    var showsLogged = false
     var selection: Set<String> = [] {
         didSet { if selection.isEmpty, !oldValue.isEmpty { isSelecting = false } }
     }
@@ -32,6 +36,8 @@ final class AppModel {
     var isSelecting = false
     /// Which end of the selection the arrow keys move
     var cursor = ListCursor()
+    /// ⌘, ⇧ and ⌥ as they were when the screen was last touched or clicked. Not used on the Mac.
+    @ObservationIgnored var heldKeys: EventModifiers = []
     /// Whether a text field has the keyboard, so that keys for the list are left to it
     var isTyping = false
     /// Where ⌘← goes back to
@@ -239,12 +245,21 @@ final class AppModel {
     func toggle(_ item: Item) { setStatus(item.isOpen ? .completed : .open, of: [item.id]) }
 
     func schedule(_ ids: [String], _ when: Item.When) {
-        update(ids, undo: "Change When") { item in
-            // Moving a to-do to another day keeps its reminder; the When panel sets or clears it.
-            let reminder = item.reminder
-            item.schedule(when)
-            if item.startDate != nil { item.reminder = reminder }
+        update(ids, undo: "Change When") { $0.reschedule(when) }
+    }
+
+    /// To-dos and projects were let go on a list, project or area in the sidebar.
+    func drop(_ ids: [String], on target: Destination) -> Bool {
+        guard !ids.isEmpty else { return false }
+        withAnimation {
+            switch target {
+            case .list(.upcoming): panel = .when(ids)
+            case .list(.logbook): setStatus(.completed, of: ids)
+            case .list(.trash): trash(ids)
+            default: _ = save(snapshot.dropping(ids.compactMap(item), on: target), undo: "Move")
+            }
         }
+        return true
     }
 
     func trash(_ ids: [String]) {

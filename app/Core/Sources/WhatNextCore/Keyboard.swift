@@ -1,7 +1,8 @@
 import Foundation
 
-/// The selection as the arrow keys see it: one end stays while the other moves.
+/// The selection as the keyboard and the mouse see it: one end stays while the other moves.
 public struct ListCursor: Equatable, Sendable {
+    /// Where ⇧ extends from
     public private(set) var anchor: String?
     /// The end that moves, and that should stay visible
     public private(set) var lead: String?
@@ -14,16 +15,55 @@ public struct ListCursor: Equatable, Sendable {
         guard !ids.isEmpty else { return selection }
         guard let ends = ends(of: selection, in: ids, forward: offset > 0) else { return only(offset > 0 ? ids[0] : ids[ids.count - 1]) }
         let new = min(max(ends.lead + offset, 0), ids.count - 1)
-        guard extend else { return only(ids[new]) }
-        return range(ends.anchor, new, ids)
+        return extend ? range(ends, to: new, from: selection, in: ids) : only(ids[new])
     }
 
-    /// The first or last item. Extending keeps everything between there and the selection.
+    /// The first or last item. Extending keeps everything between there and where the selection started.
     public mutating func jump(toEnd: Bool, extend: Bool, from selection: Set<String>, in ids: [String]) -> Set<String> {
         guard !ids.isEmpty else { return selection }
         let new = toEnd ? ids.count - 1 : 0
-        guard extend, let ends = ends(of: selection, in: ids, forward: !toEnd) else { return only(ids[new]) }
-        return range(ends.lead, new, ids)
+        guard extend, let ends = ends(of: selection, in: ids, forward: toEnd) else { return only(ids[new]) }
+        return range(ends, to: new, from: selection, in: ids)
+    }
+
+    /// A ⇧-click: everything from where the selection started to here
+    public mutating func extend(to id: String, from selection: Set<String>, in ids: [String]) -> Set<String> {
+        guard let new = ids.firstIndex(of: id) else { return selection }
+        let first = ids.firstIndex(where: selection.contains) ?? new
+        guard let ends = ends(of: selection, in: ids, forward: new > first) else { return only(id) }
+        return range(ends, to: new, from: selection, in: ids)
+    }
+
+    /// A ⌘-click or a swipe: takes one in or out and leaves the others.
+    public mutating func toggle(_ id: String, in selection: Set<String>) -> Set<String> {
+        (anchor, lead) = (id, id)
+        return selection.symmetricDifference([id])
+    }
+
+    public mutating func all(_ ids: [String]) -> Set<String> {
+        (anchor, lead) = (ids.first, ids.last)
+        return Set(ids)
+    }
+
+    /// Catches up with a selection that the system changed after a click, so that the keys go on from what was clicked.
+    public mutating func follow(_ new: Set<String>, from old: Set<String>, in ids: [String]) {
+        let chosen = ids.indices.filter { new.contains(ids[$0]) }
+        let added = chosen.filter { !old.contains(ids[$0]) }
+        guard chosen.count > 1, let start = chosen.first(where: { ids[$0] == anchor }) else {
+            // Only one, or nothing to tell where it started
+            let clicked = chosen.count == 1 || added.count == 1 ? (added.first ?? chosen[0]) : nil
+            (anchor, lead) = (clicked.map { ids[$0] }, clicked.map { ids[$0] })
+            return
+        }
+        // Everything around the anchor without a gap
+        var (low, high) = (start, start)
+        while low > 0, new.contains(ids[low - 1]) { low -= 1 }
+        while high < ids.count - 1, new.contains(ids[high + 1]) { high += 1 }
+        if let clicked = added.first(where: { !(low...high).contains($0) }) {
+            (anchor, lead) = (ids[clicked], ids[clicked])
+        } else {
+            lead = ids[added.contains { $0 < start } || start == high ? low : high]
+        }
     }
 
     private mutating func only(_ id: String) -> Set<String> {
@@ -31,16 +71,18 @@ public struct ListCursor: Equatable, Sendable {
         return [id]
     }
 
-    private mutating func range(_ anchor: Int, _ lead: Int, _ ids: [String]) -> Set<String> {
-        (self.anchor, self.lead) = (ids[anchor], ids[lead])
-        return Set(ids[min(anchor, lead)...max(anchor, lead)])
+    /// Moves one end. What was chosen apart from this range stays.
+    private mutating func range(_ ends: (anchor: Int, lead: Int), to new: Int, from selection: Set<String>, in ids: [String]) -> Set<String> {
+        (anchor, lead) = (ids[ends.anchor], ids[new])
+        let before = ids[min(ends.anchor, ends.lead)...max(ends.anchor, ends.lead)]
+        return selection.intersection(ids).subtracting(before).union(ids[min(ends.anchor, new)...max(ends.anchor, new)])
     }
 
     /// Where the selection starts and ends. A selection made by other means moves on from its edge.
     private func ends(of selection: Set<String>, in ids: [String], forward: Bool) -> (anchor: Int, lead: Int)? {
+        if let a = ids.firstIndex(where: { $0 == anchor }), let l = ids.firstIndex(where: { $0 == lead }), ids[min(a, l)...max(a, l)].allSatisfy(selection.contains) { return (a, l) }
         let chosen = ids.indices.filter { selection.contains(ids[$0]) }
         guard let first = chosen.first, let last = chosen.last else { return nil }
-        if let a = ids.firstIndex(where: { $0 == anchor }), let l = ids.firstIndex(where: { $0 == lead }), min(a, l) == first, max(a, l) == last { return (a, l) }
         return forward ? (first, last) : (last, first)
     }
 }

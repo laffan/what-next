@@ -4,7 +4,6 @@ import WhatNextCore
 struct ListScreen: View {
     var destination: Destination
     @Environment(AppModel.self) private var model
-    @State private var showLogged = false
     @State private var confirmEmpty = false
     @State private var width: CGFloat = 0
     /// The bar repeats the title only once the large one has scrolled away.
@@ -37,7 +36,7 @@ struct ListScreen: View {
         switch destination {
         case .list(.logbook): return (try? model.library.logbook()) ?? []
         case .list(.trash): return (try? model.library.trash()) ?? []
-        case .project(let id) where showLogged: return (try? model.library.logged(in: id)) ?? []
+        case .project(let id) where model.showsLogged: return (try? model.library.logged(in: id)) ?? []
         default: return []
         }
     }
@@ -69,7 +68,7 @@ struct ListScreen: View {
             .environment(\.defaultMinListRowHeight, 1)
             .environment(\.listMargin, Metrics.margin(in: width))
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .watchesTaps(model.expanded != nil) { closeOpenTodo(tappedAt: $0, in: rows) }
+            .watchesTaps(watchesTaps) { tapped(at: $0, in: all) }
             .modifier(SwipeableRows(swipe: swipe, row: { swipeable(at: $0, in: all) }))
             #if os(macOS)
             .focused($hasKeys)
@@ -89,11 +88,11 @@ struct ListScreen: View {
             #else
             .safeAreaInset(edge: .bottom, spacing: 0) { lowerEdge(rows, all) }
             .sensoryFeedback(trigger: gap) { _, new in new == nil ? nil : .selection }
-            .onChange(of: all.map(\.id)) { _, ids in
-                // What has left the list is no longer chosen. Without this, the tray would go on to change it.
-                if model.isSelecting { model.selection.formIntersection(ids) }
-            }
             #endif
+            .onChange(of: all.map(\.id)) { _, ids in
+                // What has left the list is no longer chosen. Without this, the tray and the menus would go on to change it.
+                if !model.selection.isSubset(of: ids) { model.selection.formIntersection(ids) }
+            }
             .onChange(of: model.expanded) { _, id in
                 if let id { withAnimation { scroller.scrollTo(id, anchor: .center) } }
             }
@@ -109,7 +108,7 @@ struct ListScreen: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.syncAndWait() }
-        .background { ListKeys(isOn: !model.isTyping && model.panel == nil).accessibilityHidden(true) }
+        .background { ListKeys(isOn: !model.isTyping && model.panel == nil, chosen: model.selection).accessibilityHidden(true) }
         #else
         .modifier(BarTitle(hidden: headerVisible))
         .onKeyPress(.space) {
@@ -120,11 +119,13 @@ struct ListScreen: View {
         }
         .onExitCommand { model.escape() }
         .onDeleteCommand { model.deleteSelection() }
-        // The list handles the plain arrows itself.
-        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-            guard press.modifiers.contains(.option), !press.modifiers.contains(.command), !(NSApp.keyWindow?.firstResponder is NSTextView) else { return .ignored }
-            model.jump(toEnd: press.key == .downArrow, extend: press.modifiers.contains(.shift))
-            return .handled
+        .background {
+            ListKeys { down, keys in
+                let extend = keys.contains(.shift)
+                if keys.contains(.option) { model.jump(toEnd: down, extend: extend) } else { model.step(down ? 1 : -1, extend: extend) }
+                hasKeys = true // For Return, Space and Delete, which come next.
+            }
+            .accessibilityHidden(true)
         }
         #endif
         .confirmationDialog("Delete everything in the Trash for good?", isPresented: $confirmEmpty) {
@@ -164,8 +165,8 @@ struct ListScreen: View {
     /// On iOS the system's own selecting adds a circle in front of every row and a handle after it. `isSelecting` does without both.
     private func list(@ViewBuilder _ content: () -> some View) -> some View {
         #if os(macOS)
-        @Bindable var model = model
-        return List(selection: $model.selection, content: content)
+        let chosen = Binding(get: { model.selection }, set: { model.clicked($0) })
+        return List(selection: chosen, content: content)
         #else
         return List(content: content)
         #endif
@@ -179,8 +180,22 @@ struct ListScreen: View {
         return row.id
     }
 
-    private func closeOpenTodo(tappedAt point: CGPoint, in rows: [Row]) {
-        guard let open = model.expanded else { return }
+    /// While there is something that a tap beside the rows ends
+    private var watchesTaps: Bool {
+        #if os(iOS)
+        if !model.selection.isEmpty, !model.isSelecting { return true }
+        #endif
+        return model.expanded != nil
+    }
+
+    /// Closes the open to-do. On iOS it also lets go of what was chosen with the keyboard, for which there is no button.
+    private func tapped(at point: CGPoint, in rows: [Row]) {
+        guard let open = model.expanded else {
+            #if os(iOS)
+            if !model.isSelecting, swipeable(at: point, in: rows) == nil { model.stopSelecting() }
+            #endif
+            return
+        }
         // Its card is wider than the row.
         if let frame = frames[open], frame.insetBy(dx: -Metrics.bleed, dy: 0).contains(point) { return }
         #if os(macOS)
@@ -243,7 +258,7 @@ struct ListScreen: View {
     @ViewBuilder
     private func loggedSection(_ stored: [Item], after rows: [Row]) -> some View {
         if case .project(let id) = destination, let count = model.completedCounts[id] {
-            Button(showLogged ? "Hide logged items" : "Show \(count) logged item\(count == 1 ? "" : "s")") { withAnimation { showLogged.toggle() } }
+            Button(model.showsLogged ? "Hide logged items" : "Show \(count) logged item\(count == 1 ? "" : "s")") { withAnimation { model.showsLogged.toggle() } }
                 .buttonStyle(.plain).textSize(Metrics.detail).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 8).plainRow()
             ForEach(stored) { line(.item($0), in: rows) }
         }
@@ -311,9 +326,10 @@ struct ListScreen: View {
 private struct Highlight: View {
     var isOn: Bool
     @Environment(\.listMargin) private var margin
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(isOn ? 0.18 : 0)).padding(.horizontal, margin - Metrics.bleed)
+        RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(isOn ? (scheme == .dark ? 0.38 : 0.28) : 0)).padding(.horizontal, margin - Metrics.bleed)
     }
 }
 #endif

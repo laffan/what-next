@@ -14,7 +14,12 @@ extension AppModel {
         return snapshot.rows(for: destination, tag: tagFilter, logged: stored)
     }
 
-    private var rowIDs: [String] { rows.compactMap(\.item?.id) }
+    /// Everything that can be selected, in the order on screen
+    private var rowIDs: [String] {
+        var items = rows.compactMap(\.item)
+        if showsLogged, case .project(let id)? = destination { items += (try? library.logged(in: id)) ?? [] }
+        return items.map(\.id)
+    }
 
     // MARK: Selecting
 
@@ -30,7 +35,7 @@ extension AppModel {
 
     func selectAll() {
         closeEditor()
-        selection = Set(rowIDs)
+        selection = cursor.all(rowIDs)
     }
 
     /// Close the open to-do and leave it selected, so that the keys go on from there.
@@ -59,8 +64,28 @@ extension AppModel {
         #if os(iOS)
         if !isSelecting { startSelecting() }
         #endif
-        selection.formSymmetricDifference([id])
+        selection = cursor.toggle(id, in: selection)
     }
+
+    #if os(iOS)
+    /// A tap or click on a row with ⌘, ⇧ or ⌥ held, which selects instead of opening. On the Mac the list does this itself.
+    func click(_ id: String, holding keys: EventModifiers) {
+        if keys.contains(.shift) {
+            if !isSelecting { startSelecting() }
+            selection = cursor.extend(to: id, from: selection, in: rowIDs)
+        } else if keys.contains(.command) {
+            toggleSelection(id)
+        } else {
+            selection = [id]
+        }
+    }
+    #else
+    /// The list on the Mac changed the selection after a click.
+    func clicked(_ new: Set<String>) {
+        cursor.follow(new, from: selection, in: rowIDs)
+        selection = new
+    }
+    #endif
 
     // MARK: Acting
 

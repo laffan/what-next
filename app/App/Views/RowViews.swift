@@ -208,7 +208,7 @@ struct DeadlineLabel: View {
 }
 
 extension View {
-    /// A tap opens rows on iOS, or chooses them while selecting. On the Mac a click selects and a double-click opens, which the list handles.
+    /// A tap opens rows on iOS, or chooses them while selecting or with ⌘, ⇧ or ⌥ held. On the Mac a click selects and a double-click opens, which the list handles.
     @ViewBuilder
     func tapToOpen(_ item: Item, _ action: @escaping () -> Void) -> some View {
         #if os(iOS)
@@ -229,9 +229,18 @@ private struct TapToOpen: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onTapGesture { if model.isSelecting { withAnimation(.snappy(duration: 0.2)) { model.toggleSelection(item.id) } } else { action() } }
+            .onTapGesture(perform: tap)
             // What a swipe does
             .accessibilityAction(named: model.selection.contains(item.id) ? "Deselect" : "Select") { model.toggleSelection(item.id) }
+    }
+
+    private func tap() {
+        let keys = model.heldKeys
+        model.heldKeys = []
+        guard model.isSelecting || !keys.isEmpty else { return action() }
+        withAnimation(.snappy(duration: 0.2)) {
+            if keys.isEmpty { model.toggleSelection(item.id) } else { model.click(item.id, holding: keys) }
+        }
     }
 }
 #endif

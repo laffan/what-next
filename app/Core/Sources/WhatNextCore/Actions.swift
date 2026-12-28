@@ -90,6 +90,25 @@ extension Snapshot {
         }
     }
 
+    /// What changes when to-dos and projects are let go on a list, project or area. Those that do not belong there stay as they are.
+    /// Not for the lists where that does more than change the item: Upcoming, the Logbook and the Trash.
+    public func dropping(_ items: [Item], on target: Destination) -> [Item] {
+        items.filter(\.isTask).compactMap { old in
+            var item = old
+            item.trashed = false // Dragging something out of the Trash puts it back.
+            switch target {
+            case .list(.inbox) where item.kind == .todo: item.reschedule(.inbox)
+            case .list(.today): item.reschedule(.on(today))
+            case .list(.anytime): item.reschedule(.anytime)
+            case .list(.someday): item.reschedule(.someday)
+            case .project(let id) where item.kind == .todo: item.move(project: id)
+            case .area(let id): item.move(area: id)
+            default: return nil
+            }
+            return item == old ? nil : item
+        }
+    }
+
     public func duplicate(_ item: Item) -> [Item] {
         var copy = item
         copy.id = Item.newID()
@@ -168,6 +187,13 @@ extension Item {
         case .on(let day): (start, startDate) = (.anytime, day)
         }
         if startDate == nil { reminder = nil }
+    }
+
+    /// Set "when" and keep the reminder if there still is a day. The When panel sets or clears it.
+    public mutating func reschedule(_ when: When) {
+        let reminder = reminder
+        schedule(when)
+        if startDate != nil { self.reminder = reminder }
     }
 
     public enum When: Hashable, Sendable {

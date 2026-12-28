@@ -168,6 +168,46 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(fixed.sorted { $0.position < $1.position }.map(\.id), ["item-1", "item-4", "item-2", "item-3"])
     }
 
+    func testDroppingOnTheSidebar() {
+        let today = Day("2026-08-12")!
+        var step = Item(.todo, id: "step"), idea = Item(.todo, id: "idea"), gone = Item(.todo, id: "gone")
+        step.move(project: "p", heading: "h")
+        step.schedule(.on(today + 3))
+        step.reminder = "09:00"
+        gone.trashed = true
+        idea.schedule(.someday)
+        var project = Item(.project, id: "p")
+        project.move(area: "a")
+        let snapshot = Snapshot([step, idea, project, Item(.area, id: "a"), Item(.heading, id: "h")], today: today)
+        func drop(_ items: [Item], _ target: Destination) -> [String: Item] {
+            Dictionary(uniqueKeysWithValues: snapshot.dropping(items, on: target).map { ($0.id, $0) })
+        }
+
+        let planned = drop([step, idea], .list(.today))
+        XCTAssertEqual(planned["step"]?.startDate, today)
+        XCTAssertEqual(planned["step"]?.reminder, "09:00", "The reminder moves along")
+        XCTAssertEqual(planned["step"]?.project, "p", "It stays in its project")
+        XCTAssertEqual(planned["idea"]?.start, .anytime)
+
+        let unsorted = drop([step, idea, project], .list(.inbox))
+        XCTAssertEqual(Set(unsorted.keys), ["step", "idea"], "The Inbox does not take projects")
+        XCTAssertNil(unsorted["step"]?.project)
+        XCTAssertNil(unsorted["step"]?.reminder)
+        XCTAssertTrue(unsorted.values.allSatisfy(snapshot.isInbox))
+
+        let moved = drop([idea, project, gone], .project("other"))
+        XCTAssertEqual(Set(moved.keys), ["idea", "gone"], "A project does not take projects")
+        XCTAssertEqual(moved["idea"]?.project, "other")
+        XCTAssertEqual(moved["idea"]?.start, .someday)
+        XCTAssertEqual(moved["gone"]?.trashed, false, "Out of the Trash")
+        XCTAssertEqual(moved["gone"]?.start, .anytime)
+
+        XCTAssertEqual(drop([step, project], .area("b")).mapValues(\.area), ["step": "b", "p": "b"])
+        XCTAssertNil(drop([step], .area("b"))["step"]?.project)
+        XCTAssertEqual(drop([project], .area("a")), [:], "Already there")
+        XCTAssertEqual(drop([idea], .tag("t")), [:])
+    }
+
     func testDateParser() {
         let friday = Day("2027-01-15")!
         let cases: [String: String?] = [

@@ -37,6 +37,15 @@ extension View {
 }
 
 #if os(iOS)
+extension UIView {
+    /// The view of the whole screen that this one is on
+    var screenView: UIView? {
+        var responder: UIResponder? = self
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        return (responder as? UIViewController)?.view
+    }
+}
+
 private struct TapWatcher: UIViewRepresentable {
     var isActive: Bool
     var action: (CGPoint) -> Void
@@ -66,10 +75,7 @@ private struct TapWatcher: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             recognizer.view?.removeGestureRecognizer(recognizer)
-            guard window != nil else { return }
-            var responder: UIResponder? = self
-            while let current = responder, !(current is UIViewController) { responder = current.next }
-            (responder as? UIViewController)?.view.addGestureRecognizer(recognizer)
+            if window != nil { screenView?.addGestureRecognizer(recognizer) }
         }
 
         @objc private func tapped() { onTap(recognizer.location(in: self)) }

@@ -35,6 +35,62 @@ final class KeyboardTests: XCTestCase {
         XCTAssertEqual(cursor.jump(toEnd: false, extend: true, from: ["b", "c"], in: ids), ["a", "b", "c"])
     }
 
+    func testJumpingKeepsWhatWasExtended() {
+        var cursor = ListCursor()
+        let chosen = cursor.step(1, extend: true, from: ["b"], in: ids)
+        XCTAssertEqual(chosen, ["b", "c"])
+        XCTAssertEqual(cursor.jump(toEnd: true, extend: true, from: chosen, in: ids), ["b", "c", "d"])
+        XCTAssertEqual(cursor.jump(toEnd: false, extend: true, from: ["b", "c", "d"], in: ids), ["a", "b"], "Turns around where it started")
+    }
+
+    func testClicksWithKeys() {
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        var cursor = ListCursor()
+        XCTAssertEqual(cursor.extend(to: "c", from: [], in: ids), ["c"], "Nothing to extend from")
+        var chosen = cursor.extend(to: "e", from: ["c"], in: ids)
+        XCTAssertEqual(chosen, ["c", "d", "e"])
+        chosen = cursor.extend(to: "a", from: chosen, in: ids)
+        XCTAssertEqual(chosen, ["a", "b", "c"], "Turns around where it started")
+        chosen = cursor.toggle("e", in: chosen)
+        XCTAssertEqual(chosen, ["a", "b", "c", "e"])
+        chosen = cursor.step(1, extend: true, from: chosen, in: ids)
+        XCTAssertEqual(chosen, ["a", "b", "c", "e", "f"], "Goes on from the ⌘-click and leaves the others")
+        chosen = cursor.toggle("b", in: chosen)
+        XCTAssertEqual(chosen, ["a", "c", "e", "f"])
+        XCTAssertEqual(cursor.step(1, extend: false, from: chosen, in: ids), ["f"])
+        XCTAssertEqual(cursor.extend(to: "gone", from: ["a"], in: ids), ["a"])
+        XCTAssertEqual(cursor.extend(to: "a", from: ["c", "d"], in: ids), ["a", "b", "c", "d"], "A selection made by other means")
+    }
+
+    func testAllThenShrinking() {
+        var cursor = ListCursor()
+        let chosen = cursor.all(ids)
+        XCTAssertEqual(chosen, ["a", "b", "c", "d"])
+        XCTAssertEqual(cursor.step(-1, extend: true, from: chosen, in: ids), ["a", "b", "c"])
+        XCTAssertEqual(cursor.all([]), [])
+    }
+
+    /// The Mac's list handles clicks itself. The arrow keys have to go on from them.
+    func testFollowingClicks() {
+        let ids = ["a", "b", "c", "d", "e", "f"]
+        func after(_ clicks: [Set<String>]) -> ListCursor {
+            var cursor = ListCursor()
+            for (old, new) in zip([[]] + clicks, clicks) { cursor.follow(new, from: old, in: ids) }
+            return cursor
+        }
+        func ends(_ clicks: Set<String>...) -> [String?] { let cursor = after(clicks); return [cursor.anchor, cursor.lead] }
+        XCTAssertEqual(ends(["b"]), ["b", "b"])
+        XCTAssertEqual(ends(["b"], ["b", "c", "d"]), ["b", "d"], "⇧-click below")
+        XCTAssertEqual(ends(["d"], ["b", "c", "d"]), ["d", "b"], "⇧-click above")
+        XCTAssertEqual(ends(["b"], ["b", "c", "d"], ["b", "c"]), ["b", "c"], "⇧-click that shrinks")
+        XCTAssertEqual(ends(["d"], ["b", "c", "d"], ["d", "e"]), ["d", "e"], "⇧-click on the other side")
+        XCTAssertEqual(ends(["b"], ["b", "d"]), ["d", "d"], "⌘-click")
+        XCTAssertEqual(ends(["b"], ["b", "d"], ["b"]), ["b", "b"], "⌘-click that takes it back")
+        XCTAssertEqual(ends(["b"], []), [nil, nil])
+        var cursor = after([["b"], ["b", "c", "d"]])
+        XCTAssertEqual(cursor.step(-1, extend: true, from: ["b", "c", "d"], in: ids), ["b", "c"])
+    }
+
     /// a, b, then a heading with c and d
     private func project() -> Snapshot {
         var heading = Item(.heading, id: "h", title: "Later")

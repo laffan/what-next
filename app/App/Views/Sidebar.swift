@@ -4,10 +4,10 @@ import WhatNextCore
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
     @AppStorage("showsPostIt") private var showsPostIt = true
+    /// The list that the plus or something dragged is over
+    @State private var target: Destination?
     #if os(iOS)
     @State private var frames = RowFrames<Destination>()
-    /// The list the plus is over
-    @State private var target: Destination?
     #endif
 
     var body: some View {
@@ -19,17 +19,17 @@ struct Sidebar: View {
             postIt
             Section {
                 ForEach([ListKind.inbox, .today, .upcoming, .anytime, .someday], id: \.self) { list in
-                    row(.list(list)) { ListLink(list: list) }
+                    row(.list(list)) { ListLink(list: list, target: $target) }
                 }
             }
             Section {
                 ForEach([ListKind.logbook, .trash], id: \.self) { list in
-                    ListLink(list: list).tag(Destination.list(list))
+                    ListLink(list: list, target: $target).listRowBackground(light(.list(list))).tag(Destination.list(list))
                 }
             }
             Section {
                 ForEach(model.snapshot.sidebar) { item in
-                    row(item.kind == .area ? .area(item.id) : .project(item.id)) { PlaceRow(item: item) }
+                    row(item.kind == .area ? .area(item.id) : .project(item.id)) { PlaceRow(item: item, target: $target) }
                 }
                 .onMove { source, target in model.save(model.snapshot.moveInSidebar(from: source, to: target), undo: "Move") }
             }
@@ -97,13 +97,16 @@ struct Sidebar: View {
         #endif
     }
 
-    /// A list, project or area. On iOS it lights up while the plus is over it.
+    /// Behind the list that something would be dropped on
+    private func light(_ destination: Destination) -> Color? { target == destination ? Color.blue.opacity(0.15) : nil }
+
+    /// A list, project or area that takes the plus
     private func row(_ destination: Destination, @ViewBuilder content: () -> some View) -> some View {
         content()
             #if os(iOS)
             .reportsFrame(of: destination, to: frames)
-            .listRowBackground(target == destination ? Color.blue.opacity(0.15) : nil)
             #endif
+            .listRowBackground(light(destination))
             .tag(destination)
     }
 
@@ -160,8 +163,36 @@ private struct QuietList: ViewModifier {
 }
 #endif
 
+/// Takes dragged to-dos and projects on the whole row, not only on its text.
+private struct TakesItems: ViewModifier {
+    var destination: Destination
+    @Binding var target: Destination?
+    @Environment(AppModel.self) private var model
+
+    /// The space above and below the text in a row
+    #if os(iOS)
+    private let reach: CGFloat = 11
+    #else
+    private let reach: CGFloat = 6
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, reach).contentShape(Rectangle())
+            .dropDestination(for: String.self) { texts, _ in
+                target = nil
+                return model.drop(DraggedItems.decode(texts), on: destination)
+            } isTargeted: { over in
+                if over { target = destination } else if target == destination { target = nil }
+            }
+            .padding(.vertical, -reach)
+    }
+}
+
 private struct ListLink: View {
     var list: ListKind
+    @Binding var target: Destination?
     @Environment(AppModel.self) private var model
 
     private var count: Int {
@@ -170,26 +201,15 @@ private struct ListLink: View {
 
     var body: some View {
         Label { Text(list.title) } icon: { Image(systemName: list.symbol).foregroundStyle(list.color) }
+            .modifier(TakesItems(destination: .list(list), target: $target))
             .badge(count)
             .listRowSeparator(.hidden)
-            .dropDestination(for: String.self) { texts, _ in
-                let ids = DraggedItems.decode(texts)
-                switch list {
-                case .inbox: model.schedule(ids, .inbox)
-                case .today: model.schedule(ids, .on(model.snapshot.today))
-                case .anytime: model.schedule(ids, .anytime)
-                case .someday: model.schedule(ids, .someday)
-                case .logbook: model.setStatus(.completed, of: ids)
-                case .trash: model.trash(ids)
-                case .upcoming: model.panel = ids.isEmpty ? nil : .when(ids)
-                }
-                return !ids.isEmpty
-            }
     }
 }
 
 private struct PlaceRow: View {
     var item: Item
+    @Binding var target: Destination?
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -207,13 +227,7 @@ private struct PlaceRow: View {
         }
         .listRowSeparator(.hidden)
         .contextMenu { PlaceMenu(item: item) }
-        .dropDestination(for: String.self) { texts, _ in
-            let ids = DraggedItems.decode(texts).filter { $0 != item.id }
-            model.update(ids, undo: "Move") { dragged in
-                if item.kind == .area { dragged.move(area: item.id) } else if dragged.kind == .todo { dragged.move(project: item.id) }
-            }
-            return !ids.isEmpty
-        }
+        .modifier(TakesItems(destination: item.kind == .area ? .area(item.id) : .project(item.id), target: $target))
     }
 }
 

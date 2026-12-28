@@ -336,6 +336,31 @@ final class SmokeTests: XCTestCase {
             || app.buttons["Cancel"].waitForExistence(timeout: 5), "The file browser did not open")
     }
 
+    /// Clicking with ⌘ and ⇧ held, and dragging what that selects to a list in the sidebar.
+    func testHeldKeysAndDraggingToTheSidebar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
+        app.staticTexts["Inbox"].firstMatch.tap()
+        let titles = ["Apples", "Bread", "Cheese", "Dates", "Eggs"]
+        for title in titles.reversed() { addTodo(title) } // Each goes on top
+        func row(_ title: String) -> XCUIElement { app.staticTexts[title].firstMatch }
+        let tray = app.descendants(matching: .any)["selection-tray"].firstMatch
+
+        XCUIElement.perform(withKeyModifiers: .command) { row("Apples").tap() }
+        XCTAssertTrue(tray.waitForExistence(timeout: 5), "A ⌘-click did not select")
+        XCTAssertFalse(field.exists, "A ⌘-click opened the to-do")
+        XCUIElement.perform(withKeyModifiers: .shift) { row("Dates").tap() }
+        XCUIElement.perform(withKeyModifiers: .command) { row("Bread").tap() }
+        keepScreenshot("held-keys")
+
+        // Now Apples, Cheese and Dates
+        row("Cheese").press(forDuration: 1.2, thenDragTo: app.staticTexts["Today"].firstMatch)
+        for title in ["Apples", "Cheese", "Dates"] { XCTAssertTrue(row(title).waitForNonExistence(timeout: 5), "\(title) is still in the Inbox") }
+        for title in ["Bread", "Eggs"] { XCTAssertTrue(row(title).exists, "\(title) was not selected and is gone") }
+        XCTAssertTrue(tray.waitForNonExistence(timeout: 5), "What has left the list is still selected")
+        app.staticTexts["Today"].firstMatch.tap()
+        for title in ["Apples", "Cheese", "Dates"] { XCTAssertTrue(row(title).waitForExistence(timeout: 5), "\(title) is not in Today") }
+    }
+
     /// The keys of Things, on an iPad with a keyboard.
     /// `.return`, `.escape` and a plain `.delete` would send nothing here, so this uses "\\n" and ⌘., and leaves deleting out.
     func testKeyboard() throws {
