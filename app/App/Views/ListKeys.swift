@@ -28,13 +28,12 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     var chosen: Set<String> = [] {
         didSet { if chosen != oldValue, !chosen.isEmpty { takeKeyboard() } }
     }
-    /// The ⇧ keys that are down. An arrow with ⇧ can arrive as the command for the arrow alone.
+    /// The ⇧ keys that are down, in case an arrow with ⇧ arrives as the command for the arrow alone.
     private var shifts: Set<UIKeyboardHIDUsage> = []
 
     init(model: AppModel) {
         self.model = model
         super.init(frame: .zero)
-        isUserInteractionEnabled = false
         isAccessibilityElement = false
         watcher.delegate = self
     }
@@ -42,6 +41,9 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     override var canBecomeFirstResponder: Bool { isOn }
+
+    /// Lets touches through. Turning off `isUserInteractionEnabled` would do that too, but the system then drops the keys as well.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -59,7 +61,12 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
 
     /// Only after the current change to the screen, which may be giving the keyboard to a text field.
     private func takeKeyboard() {
-        Task { if isOn, !model.isTyping, window != nil { becomeFirstResponder() } }
+        Task {
+            guard isOn, !model.isTyping, window != nil else { return }
+            let screen = screenController
+            (screen?.splitViewController ?? screen)?.view.keepListsFromKeyboard()
+            becomeFirstResponder()
+        }
     }
 
     override func resignFirstResponder() -> Bool {
@@ -109,7 +116,7 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// The arrows for the list while the sidebar has the keyboard, which it takes with every tap or click there.
+/// The arrows for the list while something else has the keyboard, such as the sidebar.
 /// A key goes from what has the keyboard up through everything around it, and never to the list beside it.
 /// So these belong to the split view, which is around both. Only the arrows: once one has selected something, `ListKeys` takes over.
 struct SidebarKeys: UIViewRepresentable {
@@ -147,6 +154,13 @@ struct SidebarKeys: UIViewRepresentable {
             }
             holder = split
         }
+    }
+}
+
+extension UIView {
+    /// A tap in the sidebar otherwise gives it the keyboard, as iPadOS wants to move through its rows with the arrows.
+    fileprivate func keepListsFromKeyboard() {
+        if let list = self as? UICollectionView { list.allowsFocus = false } else { subviews.forEach { $0.keepListsFromKeyboard() } }
     }
 }
 

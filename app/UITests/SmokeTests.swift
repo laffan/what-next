@@ -439,7 +439,12 @@ final class SmokeTests: XCTestCase {
         app.typeKey("\n", modifierFlags: .command)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "⌘Return did not close the to-do")
 
-        // With ⇧ the range grows and shrinks at the end that moves
+        // With ⇧ the range grows and shrinks at the end that moves, also right after a tap in the sidebar
+        app.staticTexts["Anytime"].firstMatch.tap()
+        XCTAssertTrue(row("Apples").waitForNonExistence(timeout: 5))
+        app.staticTexts["Inbox"].firstMatch.tap()
+        XCTAssertTrue(row("Apples").waitForExistence(timeout: 5))
+        app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.downArrow, modifierFlags: .shift)
         app.typeKey(.downArrow, modifierFlags: .shift)
         app.typeKey(.upArrow, modifierFlags: .shift)
