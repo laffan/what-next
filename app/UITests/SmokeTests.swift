@@ -427,7 +427,9 @@ final class SmokeTests: XCTestCase {
         app.typeKey(".", modifierFlags: .command)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Escape did not close it")
 
-        // A tap in the sidebar gives it the keyboard, but the arrows are for the list
+        // A tap in the sidebar gives it the keyboard, but the arrows are for the list.
+        // These keys do not go where those of a real keyboard go, which iPadOS sends to the row with the focus first.
+        // So this can pass while a real keyboard fails. Try changes to `ListKeys` with one.
         app.staticTexts["Anytime"].firstMatch.tap()
         XCTAssertTrue(row("Apples").waitForNonExistence(timeout: 5))
         app.staticTexts["Inbox"].firstMatch.tap()

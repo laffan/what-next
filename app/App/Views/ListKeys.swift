@@ -4,6 +4,10 @@ import WhatNextCore
 #if os(iOS)
 /// Has the keyboard while nobody is writing, and handles the plain keys and all arrows.
 /// Menus alone are not enough: iPadOS uses the arrows itself, to scroll and to move through the sidebar.
+///
+/// Being the first responder is not enough either. With a keyboard attached, keys go first to what has the focus, and
+/// iPadOS gives that to the chosen row in the sidebar, which takes Space, Return, and ⇧ with an arrow for itself.
+/// So this also asks for the focus, which takes it off that row. The system ignores that unless this can have the focus.
 struct ListKeys: UIViewRepresentable {
     var isOn: Bool
     /// The selection. After a click on a row, the keys are for the list again.
@@ -28,21 +32,22 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     var chosen: Set<String> = [] {
         didSet { if chosen != oldValue, !chosen.isEmpty { takeKeyboard() } }
     }
-    /// The ⇧ keys that are down, in case an arrow with ⇧ arrives as the command for the arrow alone.
-    private var shifts: Set<UIKeyboardHIDUsage> = []
 
     init(model: AppModel) {
         self.model = model
         super.init(frame: .zero)
         isAccessibilityElement = false
+        focusEffect = nil
         watcher.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(focusMoved), name: UIFocusSystem.didUpdateNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     override var canBecomeFirstResponder: Bool { isOn }
+    override var canBecomeFocused: Bool { isOn }
 
-    /// Lets touches through. Turning off `isUserInteractionEnabled` would do that too, but the system then drops the keys as well.
+    /// Lets touches through. Turning off `isUserInteractionEnabled` would do that too, but then this could not have the focus.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 
     override func didMoveToWindow() {
@@ -63,34 +68,16 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     private func takeKeyboard() {
         Task {
             guard isOn, !model.isTyping, window != nil else { return }
-            let screen = screenController
-            (screen?.splitViewController ?? screen)?.view.keepListsFromKeyboard()
             becomeFirstResponder()
+            UIFocusSystem.focusSystem(for: self)?.requestFocusUpdate(to: self)
         }
     }
 
-    override func resignFirstResponder() -> Bool {
-        shifts = [] // Letting go of them may no longer be told here
-        return super.resignFirstResponder()
-    }
-
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        shifts.formUnion(Self.shifts(in: presses))
-        super.pressesBegan(presses, with: event)
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        shifts.subtract(Self.shifts(in: presses))
-        super.pressesEnded(presses, with: event)
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        shifts.subtract(Self.shifts(in: presses))
-        super.pressesCancelled(presses, with: event)
-    }
-
-    private static func shifts(in presses: Set<UIPress>) -> [UIKeyboardHIDUsage] {
-        presses.compactMap { $0.key?.keyCode }.filter { $0 == .keyboardLeftShift || $0 == .keyboardRightShift }
+    /// A tap in the sidebar gives its row the focus. Only rows beside or in this list: menus have rows too, and need their keys.
+    @objc private func focusMoved(_ note: Notification) {
+        let context = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+        guard isOn, let row = context?.nextFocusedItem as? UICollectionViewCell, let split = screenController?.splitViewController else { return }
+        if row.isDescendant(of: split.view) { takeKeyboard() }
     }
 
     override var keyCommands: [UIKeyCommand]? { isOn ? Self.commands : nil }
@@ -105,7 +92,7 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func pressed(_ command: UIKeyCommand) {
         switch command.input {
-        case UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow: model.arrow(command, shift: !shifts.isEmpty)
+        case UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow: model.arrow(command)
         case UIKeyCommand.inputLeftArrow: model.goBack()
         case UIKeyCommand.inputRightArrow, "\r": model.openSelection()
         case " ": withAnimation { model.newTodo() }
@@ -116,58 +103,6 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// The arrows for the list while something else has the keyboard, such as the sidebar.
-/// A key goes from what has the keyboard up through everything around it, and never to the list beside it.
-/// So these belong to the split view, which is around both. Only the arrows: once one has selected something, `ListKeys` takes over.
-struct SidebarKeys: UIViewRepresentable {
-    /// Never while writing, as the arrows would no longer move the caret
-    var isOn: Bool
-
-    func makeUIView(context: Context) -> HolderView { HolderView() }
-    func updateUIView(_ view: HolderView, context: Context) { view.isOn = isOn }
-
-    final class HolderView: UIView {
-        var isOn = false {
-            didSet { if isOn != oldValue { place() } }
-        }
-        private let commands = UIKeyCommand.arrows(#selector(UISplitViewController.arrowForList))
-        private weak var holder: UISplitViewController?
-
-        init() {
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-        }
-
-        required init?(coder: NSCoder) { fatalError("Not used") }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            Task { place() } // Once the split view has this column
-        }
-
-        private func place() {
-            let split = isOn ? screenController?.splitViewController : nil
-            guard split !== holder else { return }
-            for command in commands {
-                holder?.removeKeyCommand(command)
-                split?.addKeyCommand(command)
-            }
-            holder = split
-        }
-    }
-}
-
-extension UIView {
-    /// A tap in the sidebar otherwise gives it the keyboard, as iPadOS wants to move through its rows with the arrows.
-    fileprivate func keepListsFromKeyboard() {
-        if let list = self as? UICollectionView { list.allowsFocus = false } else { subviews.forEach { $0.keepListsFromKeyboard() } }
-    }
-}
-
-extension UISplitViewController {
-    @objc fileprivate func arrowForList(_ command: UIKeyCommand) { AppModel.shared.arrow(command) }
-}
-
 extension UIKeyCommand {
     /// Before the system uses the key to scroll or to move through the sidebar
     fileprivate static func overSystem(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
@@ -176,17 +111,16 @@ extension UIKeyCommand {
         return command
     }
 
-    /// Those with ⇧ come first, as the ones without it seem to match as well.
     fileprivate static func arrows(_ action: Selector) -> [UIKeyCommand] {
-        let held: [UIKeyModifierFlags] = [[.alternate, .shift], .shift, .alternate, [], .command, [.command, .alternate], [.command, .alternate, .control]]
+        let held: [UIKeyModifierFlags] = [[], .shift, .alternate, [.alternate, .shift], .command, [.command, .alternate], [.command, .alternate, .control]]
         return held.flatMap { [overSystem(inputUpArrow, $0, action), overSystem(inputDownArrow, $0, action)] }
     }
 }
 
 extension AppModel {
-    fileprivate func arrow(_ command: UIKeyCommand, shift: Bool = false) {
+    fileprivate func arrow(_ command: UIKeyCommand) {
         let down = command.input == UIKeyCommand.inputDownArrow, flags = command.modifierFlags
-        let extend = shift || flags.contains(.shift), far = flags.contains(.alternate)
+        let extend = flags.contains(.shift), far = flags.contains(.alternate)
         if flags.contains(.control) {
             stepInSidebar(down ? 1 : -1)
         } else if flags.contains(.command) {

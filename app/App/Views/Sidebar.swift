@@ -49,7 +49,6 @@ struct Sidebar: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { if isPhone { bottomButtons } }
         .sensoryFeedback(trigger: target) { _, new in new == nil ? nil : .selection }
         .refreshable { await model.syncAndWait() }
-        .background { SidebarKeys(isOn: model.keysAreForList).accessibilityHidden(true) }
         .toolbar {
             // On iPad the list beside the sidebar shows it.
             if isPhone { SyncToolbarItem(placement: .topBarTrailing) }
