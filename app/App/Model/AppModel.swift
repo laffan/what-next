@@ -40,12 +40,18 @@ final class AppModel {
     @ObservationIgnored var heldKeys: EventModifiers = []
     /// Whether a text field has the keyboard, so that keys for the list are left to it
     var isTyping = false
+    #if os(iOS)
+    /// The text that got the keyboard last
+    @ObservationIgnored weak var writing: (any UIView & UITextInput)?
+    #endif
     /// Where ⌘← goes back to
     private(set) var history: [Destination] = []
     /// The to-do opened for editing. It is not part of the selection.
     private(set) var expanded: String?
-    /// The item of its checklist that has the keyboard
+    /// The item of its checklist that has the keyboard. Setting it gives the keyboard to that item.
     var line: String?
+    /// Where ↑ and ↓ aim in a checklist, and where that put the caret. Passing a short item does not change the column.
+    @ObservationIgnored var column: (line: String, x: CGFloat, caret: CGFloat)?
     /// What menu commands act on
     var targets: [String] { selection.isEmpty ? expanded.map { [$0] } ?? [] : Array(selection) }
     var panel: Panel?

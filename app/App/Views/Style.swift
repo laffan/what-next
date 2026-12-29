@@ -115,6 +115,8 @@ struct Checkbox: View {
 /// How much of a project is done, drawn as a pie.
 struct ProgressCircle: View {
     var project: Item
+    /// As large as the symbols in the rows around it, and in line with them
+    var isIcon = false
     @Environment(AppModel.self) private var model
     @Environment(\.backgroundProminence) private var prominence
 
@@ -128,22 +130,27 @@ struct ProgressCircle: View {
     }
 
     var body: some View {
-        Circle()
-            .strokeBorder(color, style: StrokeStyle(lineWidth: 1, dash: project.start == .someday ? [3, 2] : []))
-            .overlay { Pie(fraction: fraction).fill(color).padding(2.5) }
-            .frame(width: 15, height: 15)
-            .accessibilityLabel("\(Int(fraction * 100)) percent done")
+        let drawing = Drawing(fraction: fraction, isDashed: project.start == .someday).fill(color).accessibilityLabel("\(Int(fraction * 100)) percent done")
+        if isIcon {
+            // The symbol is not seen. It gives the drawing the size and the place that the system gives to symbols there.
+            Image(systemName: "circle").hidden().overlay { drawing }
+        } else {
+            drawing.frame(width: 15, height: 15)
+        }
     }
 
-    private struct Pie: Shape {
+    /// A ring with the pie inside. Everything grows with its size.
+    private struct Drawing: Shape {
         var fraction: Double
+        var isDashed: Bool
 
         func path(in rect: CGRect) -> Path {
-            var path = Path()
+            let center = CGPoint(x: rect.midX, y: rect.midY), radius = min(rect.width, rect.height) / 2, line = radius / 7.5
+            let ring = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2).insetBy(dx: line / 2, dy: line / 2)
+            var path = Path(ellipseIn: ring).strokedPath(StrokeStyle(lineWidth: line, dash: isDashed ? [line * 3, line * 2] : []))
             guard fraction > 0 else { return path }
-            let center = CGPoint(x: rect.midX, y: rect.midY)
             path.move(to: center)
-            path.addArc(center: center, radius: rect.width / 2, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * fraction), clockwise: false)
+            path.addArc(center: center, radius: radius * 2 / 3, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * fraction), clockwise: false)
             path.closeSubpath()
             return path
         }

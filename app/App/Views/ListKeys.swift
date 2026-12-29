@@ -104,14 +104,18 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// ⌘ and ⌥⌘ with ↑ and ↓ while a checklist item is written, which move it.
-/// The text would take them for its caret. So these belong to the split view around it, and come before the text.
+/// ↑ and ↓ while a checklist item is written. With ⌘ and ⌥⌘ they move it. Alone they go on to the next one, but only
+/// when `AppDelegate` finds the caret at the edge of the text.
+/// The text would take them all for its caret. So these belong to the split view around it, and come before the text.
 struct LineKeys: UIViewRepresentable {
     func makeUIView(context: Context) -> HolderView { HolderView() }
     func updateUIView(_ view: HolderView, context: Context) {}
 
     final class HolderView: UIView {
-        private let commands = UIKeyCommand.arrows(#selector(UISplitViewController.moveLine), held: [.command, [.command, .alternate]])
+        private let commands = UIKeyCommand.arrows(#selector(UISplitViewController.moveLine), held: [.command, [.command, .alternate]]) + [
+            UIKeyCommand.overSystem(UIKeyCommand.inputUpArrow, [], #selector(AppDelegate.lineUp)),
+            UIKeyCommand.overSystem(UIKeyCommand.inputDownArrow, [], #selector(AppDelegate.lineDown)),
+        ]
         private weak var holder: UISplitViewController?
 
         init() {
@@ -198,12 +202,15 @@ struct ListKeys: NSViewRepresentable {
             }
         }
 
-        /// Not in a panel, which is a window of its own, and not while writing. With ⌘ or ⌃ the arrows belong to the menus and the system.
+        /// Not in a panel, which is a window of its own. With ⌘ or ⌃ the arrows belong to the menus and the system.
         private func takes(_ event: NSEvent) -> Bool {
             let keys = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            guard event.window === window, keys.isSubset(of: [.option, .shift]), !(window?.firstResponder is NSTextView) else { return false }
+            guard event.window === window, keys.isSubset(of: [.option, .shift]) else { return false }
             guard event.specialKey == .upArrow || event.specialKey == .downArrow else { return false }
-            arrow(event.specialKey == .downArrow, keys)
+            let down = event.specialKey == .downArrow
+            // While writing they are for the caret, which can go on to the next checklist item.
+            if window?.firstResponder is NSTextView { return keys.isEmpty && AppModel.shared.stepLine(down: down) }
+            arrow(down, keys)
             return true
         }
     }

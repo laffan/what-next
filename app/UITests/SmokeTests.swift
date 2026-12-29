@@ -366,6 +366,26 @@ final class SmokeTests: XCTestCase {
         for title in ["Apples", "Cheese", "Dates"] { XCTAssertTrue(row(title).waitForExistence(timeout: 5), "\(title) is not in Today") }
     }
 
+    /// Between and beside its texts, a tap in an open to-do leaves it open.
+    func testTapsInAnOpenTodo() {
+        app.staticTexts["Inbox"].firstMatch.tap()
+        addTodo("Trip")
+        app.staticTexts["Trip"].firstMatch.tap()
+        let checklist = app.buttons["Checklist"].firstMatch
+        XCTAssertTrue(checklist.waitForExistence(timeout: 5), "The to-do did not open")
+        checklist.tap()
+        app.typeText("Passport\nTickets") // Few enough to stay above the keyboard
+        let places = [
+            ("above the title", field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -8))),
+            ("beside the buttons", checklist.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -140, dy: 0))),
+        ]
+        for (place, point) in places {
+            point.tap()
+            XCTAssertFalse(field.waitForNonExistence(timeout: 1), "A tap \(place) closed the to-do")
+        }
+        keepScreenshot("open-todo")
+    }
+
     /// In an open to-do, the keys for moving are for its checklist, undo is for everything, and notes know Markdown.
     func testKeysWhileWriting() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
@@ -393,6 +413,16 @@ final class SmokeTests: XCTestCase {
         expect("Passport", above: "Tickets", "Moving was not undone")
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(line("Tickets").waitForNonExistence(timeout: 5), "Typing was not undone")
+
+        // Without ⌘ the arrows go from one to the other.
+        app.typeText("Tickets")
+        app.typeKey(.upArrow, modifierFlags: [])
+        app.typeText("!")
+        XCTAssertTrue(line("Passport").waitForNonExistence(timeout: 5), "↑ did not go to the item above")
+        XCTAssertTrue(line("Tickets").exists, "After ↑ the item below was still written in")
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeText("!")
+        XCTAssertTrue(line("Tickets").waitForNonExistence(timeout: 5), "↓ did not go to the item below")
 
         let notes = app.textViews["Notes"].firstMatch
         notes.tap()

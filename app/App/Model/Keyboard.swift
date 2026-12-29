@@ -127,6 +127,38 @@ extension AppModel {
         withAnimation { _ = save(changed, undo: "Move") }
     }
 
+    // MARK: In a checklist
+
+    /// The item that ↑ or ↓ goes to: only from the first or last line of this one, as the caret moves within its text before that
+    func lineBeside(down: Bool) -> String? {
+        guard let line = movableLine, let todo = expanded, let caret = Caret.current, !caret.isComposing else { return nil }
+        let lines = snapshot.checklist(of: todo)
+        // The keyboard can be a moment behind, or in the notes already.
+        guard let now = lines.firstIndex(where: { $0.id == line }), caret.content == lines[now].title else { return nil }
+        let next = now + (down ? 1 : -1)
+        return lines.indices.contains(next) && caret.leaves(down: down) ? lines[next].id : nil
+    }
+
+    /// - Returns: whether it went to another item. Otherwise the key is for the text.
+    @discardableResult
+    func stepLine(down: Bool) -> Bool {
+        guard let next = lineBeside(down: down), let old = Caret.current else { return false }
+        let caret = old.place(down: down).midX
+        let x = if let column, column.line == line, abs(column.caret - caret) < 1 { column.x } else { caret }
+        line = next
+        Task {
+            // The editor passes the keyboard on with its next update. On the Mac that selects the whole text.
+            for _ in 0..<50 {
+                try? await Task.sleep(for: .milliseconds(5))
+                guard line == next, let new = Caret.current, new.text !== old.text || new.owner !== old.owner else { continue }
+                new.put(x: x, onLastLine: !down)
+                column = (next, x, new.place(down: down).midX)
+                return
+            }
+        }
+        return true
+    }
+
     func scheduleEvening() { schedule(targets, .evening(snapshot.today)) }
 
     // MARK: Going places

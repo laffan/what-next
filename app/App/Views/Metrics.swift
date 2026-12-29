@@ -50,6 +50,7 @@ enum Metrics {
 
 extension EnvironmentValues {
     @Entry var listMargin: CGFloat = 17
+    @Entry var openCard: OpenCard?
 }
 
 extension View {

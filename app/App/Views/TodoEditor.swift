@@ -6,6 +6,7 @@ import WhatNextCore
 struct TodoEditor: View {
     var item: Item
     @Environment(AppModel.self) private var model
+    @Environment(\.openCard) private var card
     @FocusState private var focus: Field?
     /// The checklist line under the pointer, which shows its remove button
     @State private var hovered: String?
@@ -35,15 +36,18 @@ struct TodoEditor: View {
         // Wider than the rows, so that the checkbox stays in line with theirs.
         .background { RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.045)).padding(.horizontal, -Metrics.bleed) }
         .padding(.vertical, 12)
+        .background { if let card { CardArea(card: card).padding(.horizontal, -Metrics.bleed).accessibilityHidden(true) } }
         .onAppear { if item.title.isEmpty { focus = .title } }
         .onChange(of: focus) { _, new in
             // Keys that move to-dos move this instead.
             if case .line(let id)? = new { model.line = id } else { model.line = nil }
         }
-        // Escape closes the to-do also while writing in it.
-        #if os(iOS)
-        .background { Button("") { model.closeEditor() }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
-        #else
+        .onChange(of: model.line) { _, id in
+            // Set by ↑ and ↓
+            if let id, focus != .line(id) { focus = .line(id) }
+        }
+        #if os(macOS)
+        // Escape closes the to-do also while writing in it. On iOS the list has a button for that.
         .onKeyPress(.escape) { model.closeEditor(); return .handled }
         #endif
     }

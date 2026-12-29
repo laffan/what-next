@@ -60,6 +60,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // The Post-it has a button for this, which knows what was changed there.
         case #selector(undoStep): model.panel != .postIt && (isTypingInPanel || model.undoManager?.canUndo == true)
         case #selector(redoStep): model.panel != .postIt && (isTypingInPanel || model.undoManager?.canRedo == true)
+        // Otherwise the text gets the key, and moves its caret.
+        case #selector(lineUp): model.lineBeside(down: false) != nil
+        case #selector(lineDown): model.lineBeside(down: true) != nil
         default: super.canPerformAction(action, withSender: sender)
         }
     }
@@ -74,6 +77,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     @objc private func redoStep() {
         if isTypingInPanel { UIApplication.shared.sendAction(#selector(UIResponder.redoText), to: nil, from: nil, for: nil) } else { AppModel.shared.redo() }
     }
+
+    /// From one checklist item to the next, for `LineKeys`
+    @objc func lineUp() { AppModel.shared.stepLine(down: false) }
+    @objc func lineDown() { AppModel.shared.stepLine(down: true) }
 
     @objc private func quickFind() { AppModel.shared.panel = .quickFind }
     @objc private func thisEvening() { AppModel.shared.scheduleEvening() }
@@ -128,8 +135,8 @@ struct RootView: View {
         }
         .onOpenURL { model.open($0) }
         #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in model.isTyping = true }
-        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in model.isTyping = true }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { typing(in: $0.object) }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { typing(in: $0.object) }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in model.isTyping = false }
         .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in model.isTyping = false }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
@@ -149,6 +156,13 @@ struct RootView: View {
             #endif
         }
     }
+
+    #if os(iOS)
+    private func typing(in text: Any?) {
+        model.isTyping = true
+        model.writing = text as? any UIView & UITextInput
+    }
+    #endif
 }
 
 struct AppCommands: Commands {

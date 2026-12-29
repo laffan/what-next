@@ -10,6 +10,7 @@ struct ListScreen: View {
     @State private var headerVisible = true
     @State private var frames = RowFrames<String>()
     @State private var swipe = RowSwipe()
+    @State private var card = OpenCard()
     #if os(iOS)
     /// Where the plus would drop a new to-do, as an index in the rows
     @State private var gap: Int?
@@ -67,8 +68,9 @@ struct ListScreen: View {
             .textSize(Metrics.row)
             .environment(\.defaultMinListRowHeight, 1)
             .environment(\.listMargin, Metrics.margin(in: width))
+            .environment(\.openCard, card)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .watchesTaps(watchesTaps) { tapped(at: $0, in: all) }
+            .watchesTaps(watchesTaps, outside: card) { tapped(at: $0, in: all) }
             .modifier(SwipeableRows(swipe: swipe, row: { swipeable(at: $0, in: all) }))
             #if os(macOS)
             .focused($hasKeys)
@@ -110,6 +112,10 @@ struct ListScreen: View {
         .refreshable { await model.syncAndWait() }
         .background { ListKeys(isOn: model.keysAreForList, chosen: model.selection).accessibilityHidden(true) }
         .background { if model.line != nil { LineKeys().accessibilityHidden(true) } }
+        .background {
+            // Escape closes the open to-do also while writing in it. In its row, a tap beside its texts would press this as well.
+            if model.expanded != nil { Button("") { model.closeEditor() }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
+        }
         #else
         .modifier(BarTitle(hidden: headerVisible))
         .onKeyPress(.space) {
@@ -190,16 +196,14 @@ struct ListScreen: View {
         return model.expanded != nil
     }
 
-    /// Closes the open to-do. On iOS it also lets go of what was chosen with the keyboard, for which there is no button.
+    /// A tap that was not in the open to-do closes it. On iOS it also lets go of what was chosen with the keyboard, for which there is no button.
     private func tapped(at point: CGPoint, in rows: [Row]) {
-        guard let open = model.expanded else {
+        guard model.expanded != nil else {
             #if os(iOS)
             if !model.isSelecting, swipeable(at: point, in: rows) == nil { model.stopSelecting() }
             #endif
             return
         }
-        // Its card is wider than the row.
-        if let frame = frames[open], frame.insetBy(dx: -Metrics.bleed, dy: 0).contains(point) { return }
         #if os(macOS)
         // Clicking another to-do selects it, which closes the open one as well.
         if rows.contains(where: { $0.item != nil && frames[$0.id]?.contains(point) == true }) { return }

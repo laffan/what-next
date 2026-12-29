@@ -221,7 +221,7 @@ private struct PlaceRow: View {
                 Label {
                     Text(item.displayTitle).foregroundStyle(item.title.isEmpty || item.start == .someday ? .secondary : .primary)
                 } icon: {
-                    ProgressCircle(project: item)
+                    ProgressCircle(project: item, isIcon: true)
                 }
             }
         }
