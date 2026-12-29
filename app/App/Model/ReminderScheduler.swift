@@ -44,7 +44,7 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
             for (item, date) in upcoming {
                 let content = UNMutableNotificationContent()
                 content.title = item.title.isEmpty ? "New To-Do" : item.title
-                content.body = String(item.notes.prefix(200))
+                content.body = String(Markdown.plain(item.notes).prefix(200))
                 content.sound = .default
                 content.categoryIdentifier = "todo"
                 let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)

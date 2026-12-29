@@ -204,7 +204,7 @@ struct PostItEditor: View {
             model.undoManager?.undo()
             changes -= 1
         }
-        .disabled(changes == 0 || model.undoManager?.canUndo != true)
+        .keyboardShortcut("z").disabled(changes == 0 || model.undoManager?.canUndo != true)
         Button("Add Text", systemImage: "textformat") { write(x: 80, y: 420) }
         #if os(macOS)
         PasteButton(supportedContentTypes: PictureLoader.types, payloadAction: paste)

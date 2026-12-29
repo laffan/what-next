@@ -182,7 +182,7 @@ private struct TodayMenu: View {
             }
             .buttonStyle(.plain).foregroundStyle(.secondary)
         }
-        .font(.system(size: Metrics.notes))
+        .font(.system(size: Metrics.events))
         .padding(14).frame(width: 300).fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { resize($0) }
     }

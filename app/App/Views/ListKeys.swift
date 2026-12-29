@@ -87,7 +87,8 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
             (UIKeyCommand.inputLeftArrow, .command), (UIKeyCommand.inputRightArrow, .command), (UIKeyCommand.inputEscape, []),
             ("\r", []), (" ", []), ("\u{8}", []), (UIKeyCommand.inputDelete, []), ("a", .command),
         ]
-        return UIKeyCommand.arrows(#selector(pressed)) + others.map { UIKeyCommand.overSystem($0, $1, #selector(pressed)) }
+        let held: [UIKeyModifierFlags] = [[], .shift, .alternate, [.alternate, .shift], .command, [.command, .alternate], [.command, .alternate, .control]]
+        return UIKeyCommand.arrows(#selector(pressed), held: held) + others.map { UIKeyCommand.overSystem($0, $1, #selector(pressed)) }
     }()
 
     @objc private func pressed(_ command: UIKeyCommand) {
@@ -103,6 +104,39 @@ final class KeyView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
+/// ⌘ and ⌥⌘ with ↑ and ↓ while a checklist item is written, which move it.
+/// The text would take them for its caret. So these belong to the split view around it, and come before the text.
+struct LineKeys: UIViewRepresentable {
+    func makeUIView(context: Context) -> HolderView { HolderView() }
+    func updateUIView(_ view: HolderView, context: Context) {}
+
+    final class HolderView: UIView {
+        private let commands = UIKeyCommand.arrows(#selector(UISplitViewController.moveLine), held: [.command, [.command, .alternate]])
+        private weak var holder: UISplitViewController?
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("Not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let split = window == nil ? nil : screenController?.splitViewController
+            for command in commands {
+                holder?.removeKeyCommand(command)
+                split?.addKeyCommand(command)
+            }
+            holder = split
+        }
+    }
+}
+
+extension UISplitViewController {
+    @objc fileprivate func moveLine(_ command: UIKeyCommand) { AppModel.shared.arrow(command) }
+}
+
 extension UIKeyCommand {
     /// Before the system uses the key to scroll or to move through the sidebar
     fileprivate static func overSystem(_ input: String, _ flags: UIKeyModifierFlags, _ action: Selector) -> UIKeyCommand {
@@ -111,9 +145,9 @@ extension UIKeyCommand {
         return command
     }
 
-    fileprivate static func arrows(_ action: Selector) -> [UIKeyCommand] {
-        let held: [UIKeyModifierFlags] = [[], .shift, .alternate, [.alternate, .shift], .command, [.command, .alternate], [.command, .alternate, .control]]
-        return held.flatMap { [overSystem(inputUpArrow, $0, action), overSystem(inputDownArrow, $0, action)] }
+    /// ↑ and ↓ with each of these held
+    fileprivate static func arrows(_ action: Selector, held: [UIKeyModifierFlags]) -> [UIKeyCommand] {
+        held.flatMap { [overSystem(inputUpArrow, $0, action), overSystem(inputDownArrow, $0, action)] }
     }
 }
 
@@ -157,6 +191,7 @@ struct ListKeys: NSViewRepresentable {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             guard window != nil else { return }
+            Typing.window = window
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 if let self, takes(event) { return nil }
                 return event

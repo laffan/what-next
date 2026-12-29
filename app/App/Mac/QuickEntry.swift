@@ -95,7 +95,7 @@ private struct QuickEntryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("New To-Do", text: $title).textFieldStyle(.plain).font(.title3).focused($focused).onSubmit(save)
-            NotesField(text: $notes)
+            NotesField(text: $notes, escape: close)
             HStack {
                 Picker("List", selection: $place) {
                     Text("Inbox").tag(String?.none)

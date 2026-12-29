@@ -19,14 +19,9 @@ struct TodoEditor: View {
             VStack(alignment: .leading, spacing: 10) {
                 TextField("New To-Do", text: text(\.title, "title"), axis: .vertical)
                     .textFieldStyle(.plain).focused($focus, equals: .title).accessibilityIdentifier("todo-title")
-                    .onChange(of: item.title) { _, new in
-                        // Return ends the title instead of adding a line to it.
-                        guard new.contains("\n") else { return }
-                        model.update([item.id], undo: "Typing", key: "\(item.id)-title") { $0.title = new.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
-                        close()
-                    }
+                    .onChange(of: item.title) { old, new in if ended(item, old, new) { close() } }
                     .onSubmit { close() }
-                NotesField(text: text(\.notes, "notes"))
+                NotesField(text: text(\.notes, "notes")) { model.closeEditor() }
                 if !lines.isEmpty { checklist(lines) }
                 // One row where there is room, two on a narrow screen
                 ViewThatFits(in: .horizontal) {
@@ -41,6 +36,10 @@ struct TodoEditor: View {
         .background { RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.045)).padding(.horizontal, -Metrics.bleed) }
         .padding(.vertical, 12)
         .onAppear { if item.title.isEmpty { focus = .title } }
+        .onChange(of: focus) { _, new in
+            // Keys that move to-dos move this instead.
+            if case .line(let id)? = new { model.line = id } else { model.line = nil }
+        }
         // Escape closes the to-do also while writing in it.
         #if os(iOS)
         .background { Button("") { model.closeEditor() }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
@@ -59,6 +58,15 @@ struct TodoEditor: View {
         #endif
     }
 
+    /// Return ends a title instead of adding a line to it.
+    /// - Returns: whether it was pressed
+    private func ended(_ item: Item, _ old: String, _ new: String) -> Bool {
+        guard new.contains(where: \.isNewline) else { return false }
+        let entered = OneLine(new, was: old)
+        model.update([item.id], undo: "Typing", key: "\(item.id)-title") { $0.title = entered.text }
+        return entered.isReturn
+    }
+
     private func text(_ path: WritableKeyPath<Item, String>, _ name: String) -> Binding<String> {
         // The current text, not the one last drawn: Return right after a letter would put that one back.
         Binding(get: { (model.item(item.id) ?? item)[keyPath: path] }, set: { new in
@@ -69,28 +77,37 @@ struct TodoEditor: View {
     private func checklist(_ lines: [Item]) -> some View {
         VStack(spacing: 0) {
             ForEach(lines) { line in
-                HStack(spacing: 8) {
-                    Button { model.update([line.id], undo: "Check") { $0.done.toggle() } } label: {
-                        Image(systemName: line.done ? "checkmark" : "circle").textSize(Metrics.detail).foregroundStyle(.secondary).frame(width: 18, height: Metrics.rowHeight - 6)
-                    }
-                    .buttonStyle(.plain).accessibilityLabel(line.done ? "Uncheck \(line.title)" : "Check \(line.title)")
+                // The marks stay beside the first line of a long text.
+                HStack(alignment: .top, spacing: 8) {
+                    LineCheck(line: line) { model.update([line.id], undo: "Check") { $0.done.toggle() } }
                     TextField("", text: Binding(get: { (model.item(line.id) ?? line).title }, set: { new in
                         model.update([line.id], undo: "Typing", key: "\(line.id)-title") { $0.title = new }
-                    }))
+                    }), axis: .vertical)
                     .textFieldStyle(.plain).focused($focus, equals: .line(line.id))
-                    .foregroundStyle(line.done ? .secondary : .primary)
+                    .foregroundStyle(line.done ? .secondary : Color.quiet)
                     .accessibilityLabel("Checklist item")
-                    .onSubmit {
-                        if line.title.isEmpty { model.trash([line.id]) } else { focusLine(model.addChecklistLine(to: item.id, after: line)) }
+                    .onChange(of: line.title) { old, new in if focus == .line(line.id), ended(line, old, new) { next(after: line) } }
+                    // With a line break in the text, the change above has it.
+                    .onSubmit { if model.item(line.id)?.title.contains(where: \.isNewline) != true { next(after: line) } }
+                    .padding(.vertical, Metrics.linePadding)
+                    Button { model.trash([line.id]) } label: {
+                        Text(" ").frame(width: 16).padding(.vertical, Metrics.linePadding)
+                            .overlay { Image(systemName: "xmark").textSize(Metrics.mark).foregroundStyle(.tertiary) }
+                            .contentShape(Rectangle())
                     }
-                    Button("Remove", systemImage: "xmark") { model.trash([line.id]) }
-                        .buttonStyle(.plain).labelStyle(.iconOnly).textSize(Metrics.mark).foregroundStyle(.tertiary)
-                        .opacity(hovered == line.id || focus == .line(line.id) ? 1 : 0)
+                    .buttonStyle(.plain).accessibilityLabel("Remove")
+                    .opacity(hovered == line.id || focus == .line(line.id) ? 1 : 0)
                 }
                 .textSize(Metrics.notes).contentShape(Rectangle())
                 .onHover { hovered = $0 ? line.id : hovered == line.id ? nil : hovered }
             }
         }
+    }
+
+    /// Return adds an item below this one, or removes this one if it is empty.
+    private func next(after line: Item) {
+        let isEmpty = (model.item(line.id) ?? line).title.isEmpty
+        if isEmpty { model.trash([line.id]) } else { focusLine(model.addChecklistLine(to: item.id, after: line)) }
     }
 
     private var facts: some View {
@@ -136,25 +153,24 @@ struct IconLabel: View {
     }
 }
 
-struct NotesField: View {
-    @Binding var text: String
+/// The circle that ticks a checklist item, on the first line of its text
+private struct LineCheck: View {
+    var line: Item
+    var action: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            // An editor on its own does not grow with its text, so an invisible copy sets the height.
-            Text(text.isEmpty ? "Notes" : text + " ").foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.clear))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                #if os(iOS)
-                .padding(.vertical, 8)
-                #endif
-                .accessibilityHidden(true).allowsHitTesting(false)
-            TextEditor(text: $text)
-                .scrollContentBackground(.hidden).scrollDisabled(true)
-                .padding(.horizontal, -5)
-                .accessibilityLabel("Notes")
+        Button(action: action) {
+            Text(" ").frame(width: 18).padding(.vertical, Metrics.linePadding)
+                .overlay {
+                    Image(systemName: line.done ? "checkmark" : "circle").textSize(Metrics.detail)
+                        .foregroundStyle(line.done ? .secondary : Color.outline(hovered: hovered, scheme))
+                }
+                .contentShape(Rectangle())
         }
-        .textSize(Metrics.notes)
-        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(.plain).onHover { hovered = $0 }
+        .accessibilityLabel(line.done ? "Uncheck \(line.title)" : "Check \(line.title)")
     }
 }
 

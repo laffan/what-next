@@ -114,7 +114,14 @@ extension AppModel {
         }
     }
 
+    /// The checklist item that is being written, unless a panel is open over it
+    var movableLine: String? { panel == nil && expanded != nil && snapshot[line]?.todo == expanded ? line : nil }
+
     func move(_ step: MoveStep) {
+        if let line = movableLine {
+            withAnimation { _ = save(snapshot.moveLine(line, step), undo: "Move") }
+            return
+        }
         guard canMove, let destination else { return }
         let changed = snapshot.move(rows, ids: Set(targets), step, in: destination)
         withAnimation { _ = save(changed, undo: "Move") }
@@ -144,9 +151,20 @@ extension AppModel {
 }
 
 #if os(macOS)
-/// ⌘ and an arrow move the caret while writing. The menu gets those keys first, and passes them on.
+/// Keys that the menu gets first, and passes on while they are for a text.
 @MainActor
 enum Typing {
+    /// The window with the lists
+    static weak var window: NSWindow?
+
+    /// ⌘Z for a text in another window, such as Quick Entry or a panel. What is written with the lists is part of the app's history.
+    static func steps(_ command: Selector) -> Bool {
+        guard let front = NSApp.keyWindow, front !== window, front.firstResponder is NSTextView else { return false }
+        NSApp.sendAction(command, to: nil, from: nil)
+        return true
+    }
+
+    /// ⌘ and an arrow move the caret.
     static func passes(_ command: Selector) -> Bool {
         guard let text = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
         text.doCommand(by: command)

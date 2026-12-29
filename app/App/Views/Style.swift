@@ -67,10 +67,20 @@ func timeLabel(_ reminder: String) -> String {
     return Day.today.date(hour: parts[0], minute: parts[1]).formatted(date: .omitted, time: .shortened)
 }
 
+extension Color {
+    /// For notes and checklists: a little lighter than the title above them, as in Things
+    static let quiet = Color.primary.opacity(0.85)
+
+    /// Around what can be ticked. Lighter under the pointer.
+    static func outline(hovered: Bool, _ scheme: ColorScheme) -> Color { .secondary.opacity(hovered ? (scheme == .dark ? 0.95 : 0.28) : 0.55) }
+}
+
 /// The square that completes a to-do. Dashed while the to-do is in Someday.
 struct Checkbox: View {
     var item: Item
     var action: () -> Void
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
 
     /// How far beside the square a tap still counts
     #if os(iOS)
@@ -82,7 +92,7 @@ struct Checkbox: View {
     var body: some View {
         Button(action: action) {
             RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(item.isOpen ? Color.secondary.opacity(0.55) : .clear,
+                .strokeBorder(item.isOpen ? Color.outline(hovered: hovered, scheme) : .clear,
                               style: StrokeStyle(lineWidth: 1, dash: item.start == .someday && item.isOpen ? [3, 2] : []))
                 .background(item.isOpen ? .clear : Color.accentColor, in: RoundedRectangle(cornerRadius: 4))
                 .overlay {
@@ -95,6 +105,7 @@ struct Checkbox: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .padding(-reach)
         .accessibilityLabel(item.isOpen ? "Complete \(item.displayTitle)" : "Reopen \(item.displayTitle)")
         .accessibilityIdentifier("checkbox")

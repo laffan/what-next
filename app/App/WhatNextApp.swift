@@ -36,9 +36,15 @@ import BackgroundTasks
 
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     /// The system's own Find has the keys ⌘F and ⌘E, and drops others that want them. So these two replace it.
+    /// Its own Undo knows only what was typed in one text while that is being written.
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
         guard builder.system == .main else { return }
+        builder.remove(menu: .undoRedo)
+        let steps = [UIKeyCommand(title: "Undo", action: #selector(undoStep), input: "z", modifierFlags: .command),
+                     UIKeyCommand(title: "Redo", action: #selector(redoStep), input: "z", modifierFlags: [.command, .shift])]
+        for step in steps { step.wantsPriorityOverSystemBehavior = true } // Before the text that is being written
+        builder.insertChild(UIMenu(options: .displayInline, children: steps), atStartOfMenu: .edit)
         builder.remove(menu: .find)
         builder.insertChild(UIMenu(options: .displayInline, children: [
             UIKeyCommand(title: "Quick Find…", action: #selector(quickFind), input: "f", modifierFlags: .command),
@@ -51,12 +57,32 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return switch action {
         case #selector(quickFind): model.panel == nil
         case #selector(thisEvening): model.panel == nil && !model.targets.isEmpty
+        // The Post-it has a button for this, which knows what was changed there.
+        case #selector(undoStep): model.panel != .postIt && (isTypingInPanel || model.undoManager?.canUndo == true)
+        case #selector(redoStep): model.panel != .postIt && (isTypingInPanel || model.undoManager?.canRedo == true)
         default: super.canPerformAction(action, withSender: sender)
         }
     }
 
+    /// What is typed in a panel is not part of the history, so there these are for the text.
+    private var isTypingInPanel: Bool { AppModel.shared.panel != nil && AppModel.shared.isTyping }
+
+    @objc private func undoStep() {
+        if isTypingInPanel { UIApplication.shared.sendAction(#selector(UIResponder.undoText), to: nil, from: nil, for: nil) } else { AppModel.shared.undo() }
+    }
+
+    @objc private func redoStep() {
+        if isTypingInPanel { UIApplication.shared.sendAction(#selector(UIResponder.redoText), to: nil, from: nil, for: nil) } else { AppModel.shared.redo() }
+    }
+
     @objc private func quickFind() { AppModel.shared.panel = .quickFind }
     @objc private func thisEvening() { AppModel.shared.scheduleEvening() }
+}
+
+extension UIResponder {
+    /// Sent to nobody in particular, these reach the text that has the keyboard.
+    @objc fileprivate func undoText() { undoManager?.undo() }
+    @objc fileprivate func redoText() { undoManager?.redo() }
 }
 
 @MainActor
@@ -75,9 +101,9 @@ enum BackgroundSync {
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.undoManager) private var undoManager
     @Environment(\.scenePhase) private var phase
     #if os(iOS)
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.horizontalSizeClass) private var width
     #endif
 
@@ -106,8 +132,8 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { _ in model.isTyping = true }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in model.isTyping = false }
         .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in model.isTyping = false }
-        #endif
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
+        #endif
         .onAppear {
             #if os(iOS)
             if width == .regular, model.destination == nil { model.destination = .list(.today) }
@@ -145,11 +171,11 @@ struct AppCommands: Commands {
     private func move(_ title: String, _ key: KeyEquivalent, _ modifiers: EventModifiers, _ step: MoveStep) -> some View {
         Button(title) {
             #if os(macOS)
-            if modifiers == .command, Typing.passes(step == .up ? #selector(NSResponder.moveToBeginningOfDocument(_:)) : #selector(NSResponder.moveToEndOfDocument(_:))) { return }
+            if model.movableLine == nil, modifiers == .command, Typing.passes(step == .up ? #selector(NSResponder.moveToBeginningOfDocument(_:)) : #selector(NSResponder.moveToEndOfDocument(_:))) { return }
             #endif
             model.move(step)
         }
-        .keyboardShortcut(key, modifiers: modifiers).disabled(ids.isEmpty || !model.canMove || busy)
+        .keyboardShortcut(key, modifiers: modifiers).disabled(model.movableLine == nil && (ids.isEmpty || !model.canMove || busy))
     }
 
     var body: some Commands {
@@ -168,6 +194,11 @@ struct AppCommands: Commands {
             Button("Sync Now") { model.sync() }.disabled(model.connection == nil)
         }
         #if os(macOS)
+        // The system's own two know only what was typed in one text, while that is being written.
+        CommandGroup(replacing: .undoRedo) {
+            Button(model.undoTitles.undo) { if !Typing.steps(Selector(("undo:"))), model.panel != .postIt { model.undo() } }.keyboardShortcut("z")
+            Button(model.undoTitles.redo) { if !Typing.steps(Selector(("redo:"))), model.panel != .postIt { model.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift])
+        }
         CommandGroup(after: .textEditing) {
             Button("Quick Find…") { model.panel = .quickFind }.keyboardShortcut("f")
         }

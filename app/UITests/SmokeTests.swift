@@ -366,6 +366,42 @@ final class SmokeTests: XCTestCase {
         for title in ["Apples", "Cheese", "Dates"] { XCTAssertTrue(row(title).waitForExistence(timeout: 5), "\(title) is not in Today") }
     }
 
+    /// In an open to-do, the keys for moving are for its checklist, undo is for everything, and notes know Markdown.
+    func testKeysWhileWriting() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Needs an iPad")
+        func line(_ text: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Checklist item' AND value == %@", text)).firstMatch
+        }
+        func expect(_ first: String, above second: String, _ message: String, line number: UInt = #line) {
+            let done = expectation(for: NSPredicate { _, _ in
+                line(first).exists && line(second).exists && line(first).frame.minY < line(second).frame.minY
+            }, evaluatedWith: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 5), .completed, message, line: number)
+        }
+        app.staticTexts["Inbox"].firstMatch.tap()
+        addTodo("Trip")
+        app.staticTexts["Trip"].firstMatch.tap()
+        app.buttons["Checklist"].firstMatch.tap()
+        XCTAssertTrue(line("").waitForExistence(timeout: 5), "No checklist item was added")
+        app.typeText("Passport\n")
+        XCTAssertTrue(line("").waitForExistence(timeout: 5), "Return did not add the next one")
+        app.typeText("Tickets")
+        expect("Passport", above: "Tickets", "Not in the order they were written")
+        app.typeKey(.upArrow, modifierFlags: .command)
+        expect("Tickets", above: "Passport", "⌘↑ did not move the checklist item")
+        app.typeKey("z", modifierFlags: .command)
+        expect("Passport", above: "Tickets", "Moving was not undone")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(line("Tickets").waitForNonExistence(timeout: 5), "Typing was not undone")
+
+        let notes = app.textViews["Notes"].firstMatch
+        notes.tap()
+        app.typeText("bring")
+        app.typeKey("b", modifierFlags: .command)
+        XCTAssertEqual(notes.value as? String, "**bring**", "⌘B did not format the word")
+        keepScreenshot("notes-markdown")
+    }
+
     /// The keys of Things, on an iPad with a keyboard.
     /// `.return`, `.escape` and a plain `.delete` would send nothing here, so this uses "\\n" and ⌘., and leaves deleting out.
     func testKeyboard() throws {

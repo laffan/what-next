@@ -130,4 +130,50 @@ final class KeyboardTests: XCTestCase {
         XCTAssertNil(rows[0].item, "The project's name is above it")
         XCTAssertEqual(snapshot.move(rows, ids: [first], .up, in: .list(.anytime)), [])
     }
+
+    func testMovingAChecklistItem() {
+        var todo = Item(.todo), other = Item(.todo)
+        todo.title = "Trip"
+        other.title = "Other"
+        let lines = ["a", "b", "c"].enumerated().map { offset, title in
+            var line = Item(.checklist, title: title)
+            line.todo = todo.id
+            line.position = Double(offset)
+            return line
+        }
+        var stranger = Item(.checklist, title: "x")
+        stranger.todo = other.id
+        var snapshot = Snapshot([todo, other, stranger] + lines)
+        func order() -> [String] { snapshot.checklist(of: todo.id).map(\.title) }
+
+        snapshot.apply(snapshot.moveLine(lines[0].id, .down))
+        XCTAssertEqual(order(), ["b", "a", "c"])
+        snapshot.apply(snapshot.moveLine(lines[0].id, .bottom))
+        XCTAssertEqual(order(), ["b", "c", "a"])
+        XCTAssertEqual(snapshot.moveLine(lines[0].id, .down), [], "Already last")
+        XCTAssertEqual(snapshot.moveLine(lines[0].id, .bottom), [])
+        snapshot.apply(snapshot.moveLine(lines[0].id, .up))
+        XCTAssertEqual(order(), ["b", "a", "c"])
+        snapshot.apply(snapshot.moveLine(lines[2].id, .top))
+        XCTAssertEqual(order(), ["c", "b", "a"])
+        XCTAssertEqual(snapshot.moveLine(lines[2].id, .up), [], "Already first")
+        XCTAssertEqual(snapshot.moveLine("gone", .up), [])
+        XCTAssertEqual(snapshot.moveLine(todo.id, .up), [], "Not a checklist item")
+    }
+
+    func testReturnInAFieldThatWraps() {
+        func check(_ new: String, _ old: String, _ text: String, _ isReturn: Bool, line: UInt = #line) {
+            let result = OneLine(new, was: old)
+            XCTAssertEqual(result.text, text, line: line)
+            XCTAssertEqual(result.isReturn, isReturn, line: line)
+        }
+        check("Milk\n", "Milk", "Milk", true)
+        check("Mi\nlk", "Milk", "Milk", true)
+        check("\n", "", "", true)
+        check("Milk\n", "Mil", "Milk", true)
+        check("Milk \n", "Milk ", "Milk", true)
+        check("Oat milk\nBread", "Oat ", "Oat milk Bread", false)
+        check("a\r\n\r\nb", "", "a b", false)
+        check("Milk", "Mil", "Milk", false)
+    }
 }

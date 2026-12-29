@@ -44,6 +44,8 @@ final class AppModel {
     private(set) var history: [Destination] = []
     /// The to-do opened for editing. It is not part of the selection.
     private(set) var expanded: String?
+    /// The item of its checklist that has the keyboard
+    var line: String?
     /// What menu commands act on
     var targets: [String] { selection.isEmpty ? expanded.map { [$0] } ?? [] : Array(selection) }
     var panel: Panel?
@@ -54,7 +56,14 @@ final class AppModel {
 
     let library: Library
     @ObservationIgnored let calendar = CalendarStore()
+    #if os(macOS)
+    /// Not the window's: the menu bar and Quick Entry also work without a window.
+    @ObservationIgnored let undoManager: UndoManager? = UndoManager()
+    #else
     @ObservationIgnored weak var undoManager: UndoManager?
+    #endif
+    /// What the Mac's Edit menu calls the next step back and forward
+    private(set) var undoTitles = (undo: "Undo", redo: "Redo")
     @ObservationIgnored private let client: SyncClient
     @ObservationIgnored private let reminders = ReminderScheduler()
     /// A new to-do that has nothing in it yet, and so is not saved
@@ -62,6 +71,9 @@ final class AppModel {
     /// To-dos created in the open editor. One left without a title and notes is discarded.
     @ObservationIgnored private var fresh: Set<String> = []
     @ObservationIgnored private var lastUndoKey: String?
+    @ObservationIgnored private var lastTyped = Date.distantPast
+    /// Whether the step just undone or redone made a difference
+    @ObservationIgnored private var didStep = false
     @ObservationIgnored private var externalVersion = 0
     @ObservationIgnored private var followUp: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
@@ -134,6 +146,11 @@ final class AppModel {
     }
 
     func update(_ ids: [String], undo name: String, key: String? = nil, _ edit: (inout Item) -> Void) {
+        if key != nil {
+            // A pause in the typing starts a new step.
+            if lastTyped.timeIntervalSinceNow < -1.5 { lastUndoKey = nil }
+            lastTyped = .now
+        }
         let changed = ids.compactMap { id -> Item? in
             guard let old = item(id) else { return nil }
             var item = old
@@ -146,19 +163,45 @@ final class AppModel {
 
     func item(_ id: String) -> Item? { snapshot[id] ?? (try? library.item(id)) }
 
+    /// ⌘Z. There is one history for everything, typing included, so this also works while writing.
+    func undo() { step(\.canUndo) { $0.undo() } }
+    func redo() { step(\.canRedo) { $0.redo() } }
+
+    private func step(_ isPossible: KeyPath<UndoManager, Bool>, _ go: (UndoManager) -> Void) {
+        guard let undoManager else { return }
+        didStep = false
+        // Passes over steps without an effect, such as a Return that only ended a line.
+        withAnimation { while !didStep, undoManager[keyPath: isPossible] { go(undoManager) } }
+    }
+
     private func registerUndo(before: [Item], after: [Item], name: String) {
         undoManager?.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
-                model.attempt {
+                let worked = model.attempt {
                     let (restored, redo) = try model.library.undo(before: before, after: after)
                     model.snapshot.apply(restored)
                     model.lastUndoKey = nil
+                    if redo.before != restored { model.didStep = true }
+                    model.leave(restored)
                     model.registerUndo(before: redo.before, after: redo.after, name: name)
                     model.changedLocally()
                 }
+                if !worked { model.didStep = true }
             }
         }
         undoManager?.setActionName(name)
+        // Only once this event is over is the step complete.
+        Task { undoTitles = (undoManager?.undoMenuItemTitle ?? "Undo", undoManager?.redoMenuItemTitle ?? "Redo") }
+    }
+
+    /// Undoing can take away the to-do that is open, or the project or area on screen.
+    private func leave(_ changed: [Item]) {
+        if let expanded, snapshot[expanded] == nil { collapse() }
+        let gone = changed.filter { $0.deleted || $0.trashed }.map(\.id)
+        switch destination {
+        case .project(let id)?, .area(let id)?, .tag(let id)?: if gone.contains(id) { destination = .list(.today) }
+        default: break
+        }
     }
 
     private func changedLocally() {
@@ -215,6 +258,7 @@ final class AppModel {
     func collapse() {
         guard let id = expanded else { return }
         expanded = nil
+        line = nil
         lastUndoKey = nil
         defer { fresh.remove(id) }
         if draft == id {

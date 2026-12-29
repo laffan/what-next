@@ -7,13 +7,16 @@ enum Metrics {
     static let title: CGFloat = 26
     /// To-dos, headings and everything else in a list
     static let row: CGFloat = 18
-    static let notes: CGFloat = 17
+    /// Notes, checklists and dates in an open to-do, very slightly smaller than its title
+    static let notes: CGFloat = 16
     static let events: CGFloat = 15
     /// The line under a to-do, dates and deadlines
     static let detail: CGFloat = 14
     static let mark: CGFloat = 12
     static let selectMark: CGFloat = 21
     static let rowHeight: CGFloat = 44
+    /// Above and below a checklist item
+    static let linePadding: CGFloat = 9.5
     /// Around rows with a second line, which end up a little higher
     static let rowPadding: CGFloat = 6
     /// Space above and below a heading
@@ -21,12 +24,13 @@ enum Metrics {
     #else
     static let title: CGFloat = 22
     static let row: CGFloat = 14
-    static let notes: CGFloat = 13
+    static let notes: CGFloat = 12.5
     static let events: CGFloat = 13
     static let detail: CGFloat = 12
     static let mark: CGFloat = 10
     static let selectMark: CGFloat = 16
     static let rowHeight: CGFloat = 28
+    static let linePadding: CGFloat = 3.5
     static let rowPadding: CGFloat = 3
     static let heading = (above: CGFloat(30), below: CGFloat(8))
     #endif

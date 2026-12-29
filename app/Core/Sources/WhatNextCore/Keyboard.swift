@@ -90,6 +90,22 @@ public struct ListCursor: Equatable, Sendable {
 public enum MoveStep: Sendable { case up, down, top, bottom }
 
 extension Snapshot {
+    /// Which items change when a checklist item moves among the others of its to-do. Empty when it cannot go further.
+    public func moveLine(_ id: String, _ step: MoveStep) -> [Item] {
+        guard let todo = self[id]?.todo else { return [] }
+        let lines = checklist(of: todo)
+        guard let now = lines.firstIndex(where: { $0.id == id }) else { return [] }
+        let target = switch step {
+        case .up: now - 1
+        case .down: now + 1
+        case .top: 0
+        case .bottom: lines.count - 1
+        }
+        guard target != now, lines.indices.contains(target) else { return [] }
+        let others = lines.filter { $0.id != id }
+        return Snapshot.reorder(lines, moving: [id], before: target < others.count ? others[target].id : nil, by: \.position)
+    }
+
     /// Which items change when the chosen ones move by keyboard. Empty when they cannot go further.
     public func move(_ rows: [Row], ids: Set<String>, _ step: MoveStep, in destination: Destination) -> [Item] {
         let source = IndexSet(rows.indices.filter { rows[$0].item.map { ids.contains($0.id) } ?? false })
@@ -112,5 +128,20 @@ extension Snapshot {
         case .bottom: target = rows[last...].firstIndex { $0.item == nil } ?? rows.count
         }
         return move(rows, from: source, to: target, in: destination)
+    }
+}
+
+/// The text of a field that wraps but holds a single line. Return adds a line break there, where it should end the writing.
+public struct OneLine: Equatable, Sendable {
+    public let text: String
+    /// Whether the line break came from Return. One that was pasted becomes a space.
+    public let isReturn: Bool
+
+    public init(_ new: String, was old: String) {
+        let joined = new.filter { !$0.isNewline }
+        // Return after quick typing can arrive together with the last letters, but then it is still at the end.
+        isReturn = joined != new && (joined == old || new.last?.isNewline == true)
+        let parts = joined == old ? [old] : new.split(whereSeparator: \.isNewline).map(String.init)
+        text = parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
