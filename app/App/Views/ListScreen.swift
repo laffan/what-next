@@ -144,6 +144,7 @@ struct ListScreen: View {
             .listRowBackground(Highlight(isOn: model.selection.contains(row.id)))
             #endif
             .plainRow().selectionDisabled(row.item == nil || row.id == model.expanded)
+            .draggableRow(row.id == model.expanded ? nil : row.item)
     }
 
     private var canReorder: Bool {

@@ -107,7 +107,6 @@ private struct ProjectRow: View {
         .rowHeight()
         .contentShape(Rectangle())
         .tapToOpen(item) { if item.isOpen, !item.trashed { model.show(.project(item.id)) } }
-        .draggableRow(item)
     }
 }
 
@@ -160,7 +159,6 @@ private struct TodoRow: View {
         .rowHeight()
         .contentShape(Rectangle())
         .tapToOpen(item) { withAnimation { model.expand(item.id) } }
-        .draggableRow(item)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(model.selection.contains(item.id) ? .isSelected : [])
         .accessibilityIdentifier("todo-row")
@@ -218,7 +216,8 @@ extension View {
         #endif
     }
 
-    func draggableRow(_ item: Item) -> some View { modifier(DraggableRow(item: item)) }
+    /// Has to be the outermost on a row. Inside its other modifiers the list does not find it, and the sidebar gets nothing.
+    func draggableRow(_ item: Item?) -> some View { modifier(DraggableRow(item: item)) }
 }
 
 #if os(iOS)
@@ -260,16 +259,18 @@ struct TapToClose: ViewModifier {
 #endif
 
 private struct DraggableRow: ViewModifier {
-    var item: Item
+    var item: Item?
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
         // Unlike draggable(), this leaves dragging within the list to onMove.
-        content.itemProvider {
-            // One of several chosen ones takes the others along.
-            let ids = model.selection.contains(item.id) ? Array(model.selection) : [item.id]
-            return NSItemProvider(object: DraggedItems.encode(ids) as NSString)
-        }
+        content.itemProvider(item.map { item in
+            {
+                // One of several chosen ones takes the others along.
+                let ids = model.selection.contains(item.id) ? Array(model.selection) : [item.id]
+                return NSItemProvider(object: DraggedItems.encode(ids) as NSString)
+            }
+        })
     }
 }
 

@@ -56,6 +56,11 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Buy oat milk"].waitForExistence(timeout: 5), "Not in the Logbook")
     }
 
+    /// Waits before it lets go. Without that, the drop can land before the list has made room there.
+    private func drag(_ item: XCUIElement, to target: XCUIElement) {
+        item.press(forDuration: 1.2, thenDragTo: target, withVelocity: .default, thenHoldForDuration: 1)
+    }
+
     private func dragPlus(to target: XCUICoordinate) {
         app.buttons["New To-Do"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target)
     }
@@ -129,7 +134,7 @@ final class SmokeTests: XCTestCase {
         keepScreenshot("selecting")
 
         // Dragging one of the two takes both
-        row("Apples").press(forDuration: 1.2, thenDragTo: row("Dates"))
+        drag(row("Apples"), to: row("Dates"))
         let moved = expectation(for: NSPredicate { _, _ in row("Cheese").frame.minY < min(row("Apples").frame.minY, row("Bread").frame.minY) }, evaluatedWith: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed, "Not moved together")
 
@@ -353,7 +358,7 @@ final class SmokeTests: XCTestCase {
         keepScreenshot("held-keys")
 
         // Now Apples, Cheese and Dates
-        row("Cheese").press(forDuration: 1.2, thenDragTo: app.staticTexts["Today"].firstMatch)
+        drag(row("Cheese"), to: app.staticTexts["Today"].firstMatch)
         for title in ["Apples", "Cheese", "Dates"] { XCTAssertTrue(row(title).waitForNonExistence(timeout: 5), "\(title) is still in the Inbox") }
         for title in ["Bread", "Eggs"] { XCTAssertTrue(row(title).exists, "\(title) was not selected and is gone") }
         XCTAssertTrue(tray.waitForNonExistence(timeout: 5), "What has left the list is still selected")
